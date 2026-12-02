@@ -43,6 +43,16 @@ TIERS = {
     "dram-pcie5": TierSpec("Host DRAM over PCIe 5.0 x16", 512 * GiB, 50e9, 8.0, 0.25),
     "cxl-pool": TierSpec("CXL memory pool (assumed)", 2048 * GiB, 64e9, 40.0, 0.5),
     "nvme": TierSpec("NVMe SSD", 8192 * GiB, 6e9, 120.0, 3.0),
+    # Jetson AGX Orin: CPU and GPU share one LPDDR5 pool, so there is no link.
+    # Measured (calibration_orin.json): pinned cudaMemcpy within the pool runs on the
+    # copy engine at 35.8 GB/s, 0.047 ms per call (jetson_clocks pinned). That per-call
+    # cost is all the measurement resolves, so it sits in fixed_ms and latency_us is 0.
+    "unified-lpddr5": TierSpec("Unified LPDDR5, explicit copy (Orin, measured)",
+                               64 * GiB, 35.8e9, 0.0, 0.047),
+    # Design-dependent bound, NOT a measurement: an engine that maps KV in place on
+    # the shared pool copies nothing, so restore is the per-call fixed cost only.
+    "unified-zerocopy": TierSpec("Unified LPDDR5, zero-copy (bound, not measured)",
+                                 64 * GiB, float("inf"), 0.0, 0.047),
 }
 
 

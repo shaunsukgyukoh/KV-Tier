@@ -57,6 +57,11 @@ MODELS = {
     "qwen3-1.7b": ModelSpec("qwen3-1.7b", 28, 16, 8, 128, 2048, 1.72e9, 40960),
     "llama-3.1-8b": ModelSpec("llama-3.1-8b", 32, 32, 8, 128, 4096, 8.03e9, 131072),
     "llama-3.2-1b": ModelSpec("llama-3.2-1b", 16, 32, 8, 64, 2048, 1.24e9, 131072),
+    # Qwen2.5: geometry read from each checkpoint's config.json; params derived from
+    # that geometry (QKV bias, untied lm_head on 7B, tied on 1.5B), not a press figure.
+    # Measured on Orin because transformers <= 4.46 (Python 3.8, JetPack 5) has no Qwen3.
+    "qwen2.5-7b": ModelSpec("qwen2.5-7b", 28, 28, 4, 128, 3584, 7_615_616_512, 32768),
+    "qwen2.5-1.5b": ModelSpec("qwen2.5-1.5b", 28, 12, 2, 128, 1536, 1_543_714_304, 32768),
 }
 
 
@@ -83,6 +88,12 @@ GPUS = {
     # T4 (SM75): no FlashAttention in vLLM -> Triton fallback, no bf16, no FP8 KV.
     "t4": GPUSpec("Tesla T4", 16 * GiB, 320e9, 65e12, 11e9, 15.0, False),
     "h100": GPUSpec("H100 SXM", 80 * GiB, 3350e9, 990e12, 60e9, 5.0, True),
+    # Jetson AGX Orin 64GB (SM87): one LPDDR5 pool (256-bit * 6400 MT/s = 204.8 GB/s)
+    # shared by CPU and GPU, so "VRAM" is the whole pool and there is no PCIe hop.
+    # 42.5 TFLOPS: NVIDIA lists "43 dense / 85 sparse FP16 TFLOPs" for the GPU tensor
+    # cores (DLAs are INT8-only and not included); accumulate precision is not stated.
+    # link_bw is the measured in-pool copy-engine rate (calibration_orin.json).
+    "orin-agx-64": GPUSpec("Jetson AGX Orin 64GB", 64 * GiB, 204.8e9, 42.5e12, 35.8e9, 1.0, True),
 }
 
 
