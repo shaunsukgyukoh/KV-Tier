@@ -55,5 +55,5 @@
 ## H. 릴리스 게이트
 
 - [x] `python mocktest/run_mocktest.py` 전체 PASS
-- [x] PASS 이후에만 `git push` / `main` 병합
-- [ ] 태그 `v1.0` 생성
+- [x] PASS 이후에만 `git push` / `main` 병합 (2026-12-02, 8/8 PASS 후 `feat/harness` → `main`)
+- [x] 태그 `v1.0` 생성
