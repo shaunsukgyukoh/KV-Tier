@@ -65,7 +65,35 @@ python -m kvtier.cli eval --calibrated                                          
 > 레이어마다 파이썬 디스패치가 들어가고, 그 비용이 바이트 하한보다 훨씬 크다. 그래서 `bw_eff`는
 > 마이크로벤치에서, 런타임 비용은 `decode_overhead_ms`로 **따로** 잡는다.
 
-### 3.2 vLLM 서빙 실측 (WSL2 필요, 미수행)
+### 3.2 메커니즘 실측 — 실제 KV 텐서 2계층 (Windows 네이티브, 실행 완료)
+
+vLLM 없이도 **이 프로젝트가 주장하는 메커니즘 자체**는 실측할 수 있다. `kvtier/kvexp.py`는
+HF forward 한 번 주위에 블록 단위·접두사 연속 2계층 KV 캐시를 직접 구현한다. 스케줄러도 배칭도
+CUDA 그래프도 없으므로, 여기서의 TTFT는 정확히 `prefill + restore` — `tier.py`가 모델링하는 그 값이다.
+
+```powershell
+$env:HF_HOME="D:\hf"; $env:DISABLE_KERNEL_MAPPING="1"
+$env:PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"
+.\.venv-hw\Scripts\python.exe -m kvtier.cli kvexp `
+  --hf Qwen/Qwen3-8B --model qwen3-8b --trace mooncake-toolagent --scale 0.25 `
+  --block 256 --limit 40 --gpu-gib 2.5 --host-gib 10
+```
+
+세 가지 구성을 같은 요청열에 대해 비교한다.
+
+| 구성 | 무엇을 검증하나 |
+|---|---|
+| no prefix cache | 기준선 — 매번 전체 prefill |
+| GPU only (N GiB) | 용량 제한이 실제로 축출을 일으키고 hit rate를 깎는가 |
+| GPU + pinned host (M GiB) | 축출된 KV를 호스트에서 **실제 PCIe 전송으로** 복원하면 얼마나 회복되나 |
+
+산출물: `results/kvexp.json`, `figures/kvexp_measured.png`. 모델이 아니라 **측정값**이다.
+
+주의: GPU 캐시 용량은 가중치가 차지하고 남은 공간보다 작게 잡아야 한다(8B면 2~3 GiB).
+`--block`은 전송 단위이기도 하므로 256토큰(= 36 MiB)처럼 충분히 커야 §3.1의 전송 효율 곡선에서
+손해를 보지 않는다.
+
+### 3.3 vLLM 서빙 실측 (WSL2 필요, 미수행)
 
 vLLM은 Windows 네이티브를 지원하지 않는다. WSL2 Ubuntu에서 돌려야 하고, 배포판·휠·모델까지
 약 30 GB가 필요하다. 이 호스트는 C: 여유가 2 GB여서 아직 수행하지 못했다(오픈 이슈 O-02b).

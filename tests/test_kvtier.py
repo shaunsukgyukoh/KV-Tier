@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from kvtier import hwbench, kvcalc, metrics, plots, replay, sim, tier, traces
+from kvtier import hwbench, kvcalc, kvexp, metrics, plots, replay, sim, tier, traces
 from kvtier.cli import main
 
-MODULES = [kvcalc, traces, sim, tier, metrics, plots, replay, hwbench]
+MODULES = [kvcalc, traces, sim, tier, metrics, plots, replay, hwbench, kvexp]
 
 
 @pytest.mark.parametrize("mod", MODULES, ids=[m.__name__.split(".")[-1] for m in MODULES])
@@ -115,6 +115,25 @@ def test_measured_calibration_is_used_when_present():
     s = json.loads(sum_p.read_text(encoding="utf-8"))
     assert s.get("calibration", {}).get("source", "").startswith("measured"), \
         "run `python -m kvtier.cli eval --calibrated` after calibrating"
+
+
+def test_measured_kvexp_shape():
+    """The real-tensor experiment must report every configuration it claims."""
+    root = Path(__file__).resolve().parent.parent
+    for name in ("kvexp.json", "kvexp_agents.json"):
+        p = root / "results" / name
+        if not p.exists():
+            continue
+        d = json.loads(p.read_text(encoding="utf-8"))
+        cfgs = {c["config"]: c for c in d["configs"]}
+        assert any("no prefix cache" in c for c in cfgs), name
+        assert any("GPU only" in c for c in cfgs), name
+        assert any("pinned host" in c for c in cfgs), name
+        for c in d["configs"]:
+            assert c["requests"] > 0 and c["ttft_p50_ms"] > 0, (name, c["config"])
+        # the baseline must not be reusing anything
+        base = next(c for k, c in cfgs.items() if "no prefix cache" in k)
+        assert base["token_reuse_rate"] == 0.0 and base["gpu_hit_rate"] == 0.0
 
 
 def test_results_are_committed_and_fresh():

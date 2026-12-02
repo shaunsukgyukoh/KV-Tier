@@ -59,6 +59,41 @@ python demo/run_demo.py --fast           # 면접관용 1분 데모
 
 ![전송 크기별 복원 대역폭](figures/link_chunks.png)
 
+## 메커니즘 실측 — 실제 KV 텐서 2계층 (RTX 3090 Ti)
+
+vLLM은 Windows 네이티브를 지원하지 않지만, **이 프로젝트가 주장하는 메커니즘 자체**는 실물로 잴 수 있습니다.
+[kvtier/kvexp.py](kvtier/kvexp.py)는 HF forward 주위에 블록 단위·접두사 연속 2계층 KV 캐시
+(GPU + pinned host)를 직접 구현해, 실제 KV 텐서와 실제 PCIe 전송으로 TTFT를 측정합니다.
+
+**(A) 실제 trace — Mooncake toolagent ×0.25, GPU 2.5 GiB + host 10 GiB, 39요청**
+
+| 구성 | TTFT p50 | TTFT 평균 | 히트 요청 평균 | 미스 요청 평균 | 토큰 재사용 | GPU/host 히트 |
+|---|---|---|---|---|---|---|
+| prefix 캐시 없음 | 554 ms | 802 ms | — | 802 ms | 0% | 0 / 0% |
+| GPU only (2.5 GiB) | 554 ms | **554 ms** | **355 ms** | 785 ms | 22.4% | 53.8 / 0% |
+| GPU + pinned host | 553 ms | **534 ms** | **328 ms** | 829 ms | 25.5% | 53.8 / 5.1% |
+
+중앙값은 거의 안 움직이는데 평균은 **-31%**입니다. 재사용이 일부 요청에 몰려 있기 때문입니다 —
+히트한 요청은 355 ms, 미스한 요청은 785 ms로 **2.2배** 차이가 납니다. 평균만 보고 "33% 빨라졌다"고
+말하면 과장이고, 중앙값만 보고 "효과 없다"고 말하면 과소평가입니다.
+
+**(B) 에이전트 워크로드 — 16 에이전트 × 24턴, GPU 1.5 GiB + host 10 GiB, 40요청**
+
+| 구성 | TTFT p50 | TTFT 평균 | 토큰 재사용 | GPU 히트 | host 히트 | 축출 |
+|---|---|---|---|---|---|---|
+| prefix 캐시 없음 | 814 ms | 800 ms | 0% | 0% | 0% | 0 |
+| GPU only (1.5 GiB) | 828 ms | 801 ms | **0%** | **0%** | 0% | **36** |
+| GPU + pinned host | **129 ms** | **348 ms** | 56.4% | 0% | **60%** | 36 |
+
+**GPU 계층만으로는 효과가 0이었습니다.** 36번 전부 축출되어, 다시 쓰일 때쯤이면 이미 사라지고 없습니다.
+같은 워크로드에 **2차 계층을 붙이자 TTFT p50이 6.3배(814 → 129 ms)** 빨라졌습니다.
+"용량이 병목이지 대역폭이 아니다"라는 이 프로젝트의 결론이, 시뮬레이션이 아니라 실제 텐서에서 그대로 나왔습니다.
+
+**복원 모델 교차검증**: 히트당 평균 1,877토큰 = 264 MiB를 실측 링크 대역폭 11.48 GB/s로 나누면 24.1 ms,
+실제 측정된 복원 시간은 24.72 ms — **오차 2.5%**. `tier.py`의 복원 항이 실측으로 검증됐습니다.
+
+![실제 KV 텐서 2계층 측정 (에이전트)](figures/kvexp_agents_measured.png)
+
 ![용량 대 prefix hit rate](figures/capacity_hitrate_mooncake-toolagent.png)
 
 ![계층 구성별 TTFT 분포](figures/ttft_cdf.png)
@@ -97,6 +132,7 @@ python -m kvtier.cli demand --trace mooncake-toolagent   # 동시 KV 수요
 python -m kvtier.cli tier                                # 복원 vs 재계산 손익분기
 python -m kvtier.cli eval --calibrated                   # 전체 평가 (실측 보정값 사용)
 python -m kvtier.cli calibrate --hf Qwen/Qwen3-8B        # GPU 실측 → 보정 (CUDA 필요)
+python -m kvtier.cli kvexp --hf Qwen/Qwen3-8B            # 실제 KV 텐서 2계층 실측 (CUDA 필요)
 python -m kvtier.cli bench --trace mooncake-toolagent --scale 0.25   # vLLM 실측 (서버 필요)
 python mocktest/run_mocktest.py                          # 릴리스 게이트
 python tools/build_notebooks.py                          # 노트북 재생성
@@ -107,8 +143,11 @@ python tools/build_notebooks.py                          # 노트북 재생성
 - 단일 소비자 GPU, GDDR6X(HBM 아님), PCIe 3.0(NVLink·CXL 아님)
 - **보정은 실측, 캐시 거동은 시뮬레이션이다.** `flops_eff`/`bw_eff`/링크 대역폭은 이 GPU에서 측정했지만
   hit rate는 시뮬레이터 결과이므로, 거기서 나온 시간은 여전히 `model-predicted`로 표기한다
-- vLLM 서빙 실측(prefix caching on/off, KV offload sweep)은 **미수행**. Windows 네이티브 미지원이라
-  WSL2와 약 30 GB가 필요한데 이 호스트는 C: 여유가 2 GB다 (오픈 이슈 O-02b)
+- 메커니즘(prefix 재사용, 용량 축출, 호스트 복원)은 **실제 텐서로 측정**했지만, **vLLM 서빙 실측**
+  (스케줄러·연속 배칭·CUDA 그래프가 있는 상태)은 미수행이다. Windows 네이티브 미지원 + 이 호스트의
+  WSL은 커널 업데이트가 필요하고 그 설치는 관리자 승인이 필요하다 (오픈 이슈 O-02b)
+- `kvexp`의 TTFT는 배칭 없는 단일 요청 기준이다. 서빙 엔진의 절대값과 직접 비교하면 안 되고,
+  **구성 간 비율**로 읽어야 한다
 - Mooncake trace 1시간 샘플, 요청 4,000건 기준. 절대값이 아니라 **곡선의 형태와 워크로드 간 비율**을 주장한다
 - HBM4·CXL 파라미터는 공개 사양 기반 가정이며 측정값이 아니다
 

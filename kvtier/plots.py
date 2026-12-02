@@ -162,6 +162,36 @@ def fig_link_chunks(rows: list[dict], out: Path, peak: float | None = None,
     return _save(fig, out)
 
 
+def fig_kvexp(rows: list[dict], out: Path,
+              title: str = "Measured TTFT by cache tier") -> Path:
+    """Measured, not modelled: TTFT p50/p90 and token reuse per configuration."""
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.4, 3.2))
+    labels = [r["config"] for r in rows]
+    idx = range(len(rows))
+    ax1.bar([i - 0.2 for i in idx], [r["ttft_p50_ms"] or 0 for r in rows], width=0.4,
+            color=SERIES[0], label="p50")
+    ax1.bar([i + 0.2 for i in idx], [r["ttft_p90_ms"] or 0 for r in rows], width=0.4,
+            color=SERIES[1], label="p90")
+    for i, r in zip(idx, rows):
+        ax1.annotate(f"{r['ttft_p50_ms']:.0f}", (i - 0.2, r["ttft_p50_ms"] or 0),
+                     textcoords="offset points", xytext=(0, 3), ha="center", fontsize=7)
+    ax1.set_xticks(list(idx), [l.split(" (")[0] for l in labels], fontsize=7.5,
+                   rotation=12, ha="right")
+    _style(ax1, "TTFT (measured)", "", "ms")
+    ax1.legend(frameon=False, fontsize=7.5)
+
+    ax2.bar(list(idx), [r["token_reuse_rate"] * 100 for r in rows], width=0.5,
+            color=SERIES[2])
+    for i, r in zip(idx, rows):
+        ax2.annotate(f"{r['token_reuse_rate'] * 100:.0f}%", (i, r["token_reuse_rate"] * 100),
+                     textcoords="offset points", xytext=(0, 3), ha="center", fontsize=7)
+    ax2.set_xticks(list(idx), [l.split(" (")[0] for l in labels], fontsize=7.5,
+                   rotation=12, ha="right")
+    _style(ax2, "Prompt tokens served from cache", "", "%")
+    fig.suptitle(title, fontsize=11, color=INK, x=0.02, ha="left")
+    return _save(fig, out)
+
+
 def fig_slo_heatmap(grid: list[list[float]], xlabels: list[str], ylabels: list[str],
                     out: Path, title: str = "SLO attainment: tier bandwidth x capacity") -> Path:
     fig, ax = plt.subplots(figsize=(6.2, 3.6))
@@ -192,6 +222,11 @@ def demo() -> None:
     assert fig_calibration([(512, 64, 90, 73), (1024, 130, 182, 114)],
                            [(0, 4.3, 64.8), (2048, 4.6, 62.1)], d / "g.png").exists()
     assert fig_calibration([(512, 64, 90, 73)], [], d / "h.png").exists()
+    assert fig_kvexp([{"config": "no prefix cache", "ttft_p50_ms": 900,
+                       "ttft_p90_ms": 1200, "token_reuse_rate": 0.0},
+                      {"config": "GPU only (3 GiB)", "ttft_p50_ms": 300,
+                       "ttft_p90_ms": 800, "token_reuse_rate": 0.6}],
+                     d / "j.png").exists()
     assert fig_link_chunks([{"chunk_bytes": 65536, "gbps": 1.7},
                             {"chunk_bytes": 2097152, "gbps": 10.8}], d / "i.png",
                            peak=11.7).exists()

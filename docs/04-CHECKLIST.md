@@ -35,6 +35,14 @@
 - [x] `eval --calibrated`로 전체 결과 재생성, EVAL.md에 보정 출처 명시
 - [x] 보정 전후 비교 그림 (`figures/calibration.png`, `figures/link_chunks.png`)
 
+### D-1b. 메커니즘 실측 — 실제 KV 텐서 2계층 (완료, 2026-12-02)
+
+- [x] `kvexp`로 GPU/host 2계층 캐시를 실제 텐서로 구현해 측정 (`results/kvexp*.json`)
+- [x] 실제 trace: 평균 TTFT 802 → 554 → 534 ms, 히트 요청 355 ms vs 미스 785 ms
+- [x] 에이전트: GPU 단독 히트 0%(축출 36회) → 2차 계층 추가 시 p50 814 → 129 ms
+- [x] 복원 시간이 실측 링크 대역폭으로 설명되는지 교차검증 (오차 2.5%)
+- [x] 한계 명시: 배칭·스케줄러 없음, 구성 간 비율로만 해석
+
 ### D-2. vLLM 서빙 실측 (보류 — O-02b)
 
 - [ ] WSL2 Ubuntu에 vLLM 설치 (C: 여유 확보 또는 vhdx를 D:로 이전)

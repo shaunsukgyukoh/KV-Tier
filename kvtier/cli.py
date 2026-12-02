@@ -411,6 +411,37 @@ def cmd_calibrate(args) -> int:
     return 0
 
 
+def cmd_kvexp(args) -> int:
+    """Measure prefix reuse and host offload on real KV tensors (needs CUDA)."""
+    from . import kvexp
+    spec = MODELS[args.model]
+    tr = _load(args.trace, args.limit * 4)
+    if args.scale != 1.0:
+        tr = tr.scaled(args.scale, block_size=args.block)
+    print(f"{spec.name} on {args.hf} | trace {tr.name} | block {args.block} tokens "
+          f"({spec.block_bytes(args.block) / (1024 ** 2):.0f} MiB of KV each)")
+    payload = kvexp.run(args.hf, spec, tr, args.block, args.limit, args.gpu_gib,
+                        args.host_gib, out_path=RESULTS / args.out,
+                        max_tokens=args.max_tokens)
+
+    rows = payload["configs"]
+    base = next((r for r in rows if r["config"] == "no prefix cache"), rows[0])
+    for r in rows[1:]:
+        if base["ttft_p50_ms"] and r["ttft_p50_ms"]:
+            r["ttft_p50_speedup_vs_no_cache"] = round(base["ttft_p50_ms"] / r["ttft_p50_ms"], 2)
+    _write(args.out, payload)
+    fig = FIGURES / f"{Path(args.out).stem}_measured.png"
+    plots.fig_kvexp(rows, fig,
+                    f"{spec.name} on {args.hf.split('/')[-1]}, {tr.name}: "
+                    f"measured TTFT by cache tier")
+    print(f"\nwrote {RESULTS / args.out} and {fig}")
+    for r in rows[1:]:
+        if "ttft_p50_speedup_vs_no_cache" in r:
+            print(f"  {r['config']}: TTFT p50 x{r['ttft_p50_speedup_vs_no_cache']} faster "
+                  f"than no cache")
+    return 0
+
+
 def cmd_bench(args) -> int:
     """Replay a trace against a running vLLM server (needs GPU + `requests`)."""
     from . import metrics, replay
@@ -499,6 +530,21 @@ def build_parser() -> argparse.ArgumentParser:
                     help="file under results/ to write (use a second name to keep "
                          "an extra model's measurement without refitting the model)")
     ca.set_defaults(func=cmd_calibrate)
+
+    kx = sub.add_parser("kvexp", help="measure prefix reuse / offload on real KV tensors")
+    kx.add_argument("--hf", default="Qwen/Qwen3-8B")
+    kx.add_argument("--model", default="qwen3-8b", choices=sorted(MODELS))
+    kx.add_argument("--trace", default="mooncake-toolagent")
+    kx.add_argument("--scale", type=float, default=1.0)
+    kx.add_argument("--block", type=int, default=256, help="tokens per cache block")
+    kx.add_argument("--limit", type=int, default=60, help="requests per configuration")
+    kx.add_argument("--max-tokens", type=int, default=4096,
+                    help="cap on prompt tokens per request (24 GB cannot prefill a "
+                         "100K-token request from this trace)")
+    kx.add_argument("--gpu-gib", type=float, default=3.0)
+    kx.add_argument("--host-gib", type=float, default=12.0)
+    kx.add_argument("--out", default="kvexp.json")
+    kx.set_defaults(func=cmd_kvexp)
 
     be = sub.add_parser("bench", help="replay against a running vLLM server")
     be.add_argument("--trace", default="synthetic-agents")

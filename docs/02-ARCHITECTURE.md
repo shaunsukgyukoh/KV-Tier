@@ -54,7 +54,8 @@
 | `tier.py` | 히트를 시간으로 환산 | `ttft_ms`, `tpot_ms`, `breakeven_tokens`, `slo_attainment` | 보정 스칼라(`Calibration`)를 한 곳에 모아 외삽 책임을 명시 |
 | `metrics.py` | 서빙 지표 정의 | `parse_prometheus`, `summarize`, `RequestRecord.tpot` | TTFT/TPOT/goodput 정의를 코드로 고정 |
 | `replay.py` | 실측 트래픽 생성 | `send_one`, `replay` | GPU 의존성 격리 |
-| `hwbench.py` | GPU 실측과 모델 보정 | `microbenchmarks`, `measure_model`, `run` | CUDA가 필요한 유일한 파일. 측정 결과는 JSON 데이터로만 다른 모듈에 전달 |
+| `hwbench.py` | GPU 실측과 모델 보정 | `microbenchmarks`, `measure_model`, `run` | 측정 결과는 JSON 데이터로만 다른 모듈에 전달 |
+| `kvexp.py` | 실제 KV 텐서로 2계층 캐시 실험 | `TieredKV`, `run_config` | 시뮬레이터가 주장하는 메커니즘(접두사 연속 재사용, 용량 축출, 호스트 복원)을 실물로 재현. `hwbench`와 함께 CUDA가 필요한 두 파일 |
 | `plots.py` | 그림 | `fig_*` 6종 | 그림 스타일을 보고서/포트폴리오가 공유 |
 | `cli.py` | 재현 엔트리포인트 | `eval`(E1~E6), `bench` | "어떻게 돌리나"에 대한 답이 하나 |
 

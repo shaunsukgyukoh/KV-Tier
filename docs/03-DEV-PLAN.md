@@ -29,9 +29,10 @@
 | H1 | 측정 환경 구성 (Python 3.11 venv + torch cu128, 캐시 전부 D:) | 완료 | torch 2.11.0+cu128, RTX 3090 Ti 인식 |
 | H5 | `kvtier/hwbench.py` — 대역폭·GEMM·PCIe·실모델 prefill/decode·KV 실바이트 | 완료 | `results/calibration.json`, 오차표, `figures/calibration.png` |
 | H5b | 측정값으로 모델 보정 후 전체 재생성 | 완료 | `kvtier.cli eval --calibrated` |
-| H2 | vLLM `--kv-cache-memory-bytes` sweep × QPS | 보류 | WSL2 필요 + C: 여유 2 GB (O-02b) |
-| H3 | vLLM prefix caching on/off × 공유 prefix 길이 | 보류 | 위와 동일 |
-| H4 | vLLM `--kv-offloading-size` sweep | 보류 | 위와 동일 |
+| H2' | 실제 KV 텐서로 용량 제한 캐시 측정 (`kvexp`) | 완료 | GPU 1.5 GiB에서 **히트 0%, 축출 36회** — 용량 기아를 실물로 포착 |
+| H3' | prefix caching on/off 실측 | 완료 | 실제 trace 평균 TTFT **802 → 554 ms**, 히트 요청은 355 ms(미스 785 ms) |
+| H4' | 호스트 계층 복원 실측 (실제 PCIe 전송) | 완료 | 에이전트 워크로드 TTFT p50 **814 → 129 ms (6.3배)**, 복원 모델 오차 **2.5%** |
+| H2~H4 | vLLM 서빙 실측 (스케줄러·배칭 포함) | 보류 | Windows 미지원 + WSL 커널 업데이트에 관리자 승인 필요 (O-02b) |
 | H6 | T4 보조 실험(대역폭 민감도) | 미수행 | 선택 과제 (O-05) |
 
 실측이 모델과 어긋나면 **모델을 고치고 결과를 다시 생성한다.** 수치를 손으로 맞추지 않는다.
@@ -48,6 +49,23 @@
 | host→device 링크 | 25 GB/s (PCIe 4.0 가정) | **11.7 GB/s** (이 보드는 PCIe 3.0 x16) |
 | 전송 고정비용 | 0.3 ms/call | **0.033 ms/call** |
 | KV 바이트/토큰 | 공식값 | **공식값과 정확히 일치** |
+
+### 메커니즘 실측 결과 (`kvexp`, Qwen3-8B)
+
+| 워크로드 / 구성 | TTFT p50 | TTFT 평균 | 토큰 재사용 | 히트 | 축출 |
+|---|---|---|---|---|---|
+| toolagent ×0.25 — 캐시 없음 | 554 ms | 802 ms | 0% | — | 0 |
+| toolagent ×0.25 — GPU 2.5 GiB | 554 ms | 554 ms | 22.4% | GPU 53.8% | 21 |
+| toolagent ×0.25 — GPU + host 10 GiB | 553 ms | 534 ms | 25.5% | +host 5.1% | 21 |
+| 16 agents — 캐시 없음 | 814 ms | 800 ms | 0% | — | 0 |
+| 16 agents — GPU 1.5 GiB | 828 ms | 801 ms | **0%** | **0%** | **36** |
+| 16 agents — GPU + host 10 GiB | **129 ms** | **348 ms** | 56.4% | host 60% | 36 |
+
+- 실제 trace에서는 **평균만 31% 개선되고 중앙값은 그대로**다. 재사용이 일부 요청에 몰려서다
+  (히트 요청 355 ms vs 미스 요청 785 ms).
+- 에이전트 워크로드에서는 **GPU 계층 단독으로 효과가 0**이었다. 36번 전부 축출돼 재사용 시점에는
+  이미 없다. 2차 계층을 붙이자 **p50이 6.3배** 빨라졌다.
+- 복원 모델 교차검증: 1,877토큰 = 264 MiB ÷ 실측 11.48 GB/s = 24.1 ms 예측, 실측 24.72 ms — **오차 2.5%**.
 
 ## 3. 작업 분해 규칙
 
