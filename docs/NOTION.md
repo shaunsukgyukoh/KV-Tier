@@ -82,6 +82,18 @@ rank = clamp(min(depth,15) - min(freq-1,3), 0, 15)   # 클수록 먼저 축출
 로 얕고 자주 쓰이는 블록을 보호한다. SK hynix SALT-KV가 말하는 "재사용 가치 기반 계층 배치"의
 공개 데이터 기반 축소 모형이다.
 
+## vLLM 서빙 실측 (WSL2, vLLM 0.31.0, eager)
+
+| 구성 | TTFT p50 | p99 | TPOT p50 | 처리량 | prefix hit | SLO |
+|---|---|---|---|---|---|---|
+| KV 3 GiB, prefix OFF | 1,216 ms | 4,217 | 200.2 ms | 2.30 req/s | — | 18.3% |
+| KV 3 GiB, prefix ON | **857 ms** | 4,166 | 131.8 ms | **3.07** | 30.0% | **25.8%** |
+| KV 1.5 GiB, prefix ON | 1,648 ms | 6,554 | 76.3 ms | 2.63 | 25.8% | 22.5% |
+
+- prefix ON/OFF(동일 용량): TTFT p50 **−29.5%**, 처리량 **+33%**, SLO **+7.5pp**
+- 용량 절반: hit 30.0→25.8%, TTFT p50 **+92%** → **용량이 곧 TTFT**
+- 측정 불가(환경 한계): KV 4.5 GiB(WDDM 상한), KV offload(WSL이 pinned host memory 미제공)
+
 ## 산출물 체크리스트
 
 - [x] 코드 패키지 `kvtier/` (8 모듈, 자기 검증 `demo()` 내장)
@@ -93,7 +105,8 @@ rank = clamp(min(depth,15) - min(freq-1,3), 0, 15)   # 클수록 먼저 축출
 - [x] 포트폴리오 PDF (`report/KV-Tier-Portfolio.pdf`)
 - [x] 릴리스 게이트 (`mocktest/run_mocktest.py`, 8종 검사)
 - [x] GPU 실측 보정 (`kvtier calibrate`) → `flops_eff`/`bw_eff`/링크 대역폭 측정값 반영
-- [ ] vLLM 서빙 실측 (WSL2 + C: 공간 필요)
+- [x] 메커니즘 실측 (`kvexp`, 실제 KV 텐서 2계층)
+- [x] vLLM 서빙 실측 (WSL2, prefix on/off + KV 용량 2수준)
 - [x] 태그 `v1.0`
 - [ ] 지원서 제출
 

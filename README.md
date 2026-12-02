@@ -94,6 +94,35 @@ vLLM은 Windows 네이티브를 지원하지 않지만, **이 프로젝트가 �
 
 ![실제 KV 텐서 2계층 측정 (에이전트)](figures/kvexp_agents_measured.png)
 
+## vLLM 서빙 실측 (WSL2, vLLM 0.31.0 / torch 2.13+cu130)
+
+스케줄러·연속 배칭이 있는 **진짜 서빙 엔진**에서도 같은 질문을 물었습니다.
+Mooncake toolagent ×0.25를 120요청씩 재생하고, prefix hit rate는 vLLM `/metrics`의 구간 증분으로 집계했습니다.
+
+| 구성 | TTFT p50 | TTFT p99 | TPOT p50 | 처리량 | prefix hit | SLO 충족률 |
+|---|---|---|---|---|---|---|
+| KV 3 GiB, prefix **OFF** | 1,216 ms | 4,217 ms | 200.2 ms | 2.30 req/s | — | 18.3% |
+| KV 3 GiB, prefix **ON** | **857 ms** | 4,166 ms | 131.8 ms | **3.07 req/s** | **30.0%** | **25.8%** |
+| KV **1.5 GiB**, prefix ON | 1,648 ms | 6,554 ms | 76.3 ms | 2.63 req/s | 25.8% | 22.5% |
+
+- **prefix caching ON/OFF (동일 3 GiB)**: TTFT p50 **−29.5%**, 처리량 **+33%**, SLO 충족률 **+7.5pp**
+- **용량 절반 (3 → 1.5 GiB, prefix ON)**: hit rate 30.0% → 25.8%, TTFT p50 **+92%**, SLO −3.3pp
+  → **용량이 곧 TTFT**라는 이 프로젝트의 주장이 서빙 엔진에서 그대로 재현됐습니다
+- TPOT이 작은 용량에서 오히려 낮은 건(76 ms) 동시 처리 요청이 줄어 스텝당 읽는 KV가 작아졌기 때문입니다 —
+  용량을 줄이면 지연시간 한 축이 좋아 보이지만 TTFT와 처리량을 잃습니다
+
+![vLLM 실측](figures/vllm_bench.png)
+
+**환경 한계 2가지 (실측 중 확인, 문서화)**
+
+| 시도 | 결과 | 원인 |
+|---|---|---|
+| KV 4.5 GiB | 기동 중 **WSL 세션째 종료** | WDDM이 데스크톱용 메모리를 잡고 있어 WSL의 실사용 GPU 상한이 더 낮음 |
+| `--kv-offloading-size 8` | 커넥터 초기화 직후 세션 종료 | WSL GPU 스택이 **pinned host memory를 제공하지 않음**(`Pinned memory is not available on this platform`). 또한 커넥터는 `expandable_segments`와 비호환 |
+
+그래서 **호스트 계층 실측은 vLLM이 아니라 `kvexp`(위 절)가 담당**합니다 — 같은 메커니즘을 직접 구현해
+pinned 메모리 없이도 측정할 수 있기 때문입니다.
+
 ![용량 대 prefix hit rate](figures/capacity_hitrate_mooncake-toolagent.png)
 
 ![계층 구성별 TTFT 분포](figures/ttft_cdf.png)
@@ -143,9 +172,10 @@ python tools/build_notebooks.py                          # 노트북 재생성
 - 단일 소비자 GPU, GDDR6X(HBM 아님), PCIe 3.0(NVLink·CXL 아님)
 - **보정은 실측, 캐시 거동은 시뮬레이션이다.** `flops_eff`/`bw_eff`/링크 대역폭은 이 GPU에서 측정했지만
   hit rate는 시뮬레이터 결과이므로, 거기서 나온 시간은 여전히 `model-predicted`로 표기한다
-- 메커니즘(prefix 재사용, 용량 축출, 호스트 복원)은 **실제 텐서로 측정**했지만, **vLLM 서빙 실측**
-  (스케줄러·연속 배칭·CUDA 그래프가 있는 상태)은 미수행이다. Windows 네이티브 미지원 + 이 호스트의
-  WSL은 커널 업데이트가 필요하고 그 설치는 관리자 승인이 필요하다 (오픈 이슈 O-02b)
+- vLLM 서빙 실측은 **WSL2 + eager 모드**다. torch.compile/CUDA 그래프가 꺼져 있으므로 TPOT 절대값은
+  보수적이다 (inductor 캐시 충돌 회피, `06-DECISIONS.md` 참조). 구성 간 비율로 읽어야 한다
+- vLLM에서 **KV offload와 4.5 GiB 이상 KV는 WSL 한계로 측정 불가**였다(위 표). 호스트 계층 효과는
+  `kvexp`로 직접 측정했다
 - `kvexp`의 TTFT는 배칭 없는 단일 요청 기준이다. 서빙 엔진의 절대값과 직접 비교하면 안 되고,
   **구성 간 비율**로 읽어야 한다
 - Mooncake trace 1시간 샘플, 요청 4,000건 기준. 절대값이 아니라 **곡선의 형태와 워크로드 간 비율**을 주장한다

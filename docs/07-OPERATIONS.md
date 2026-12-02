@@ -93,17 +93,71 @@ $env:PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"
 `--block`은 전송 단위이기도 하므로 256토큰(= 36 MiB)처럼 충분히 커야 §3.1의 전송 효율 곡선에서
 손해를 보지 않는다.
 
-### 3.3 vLLM 서빙 실측 (WSL2 필요, 미수행)
+### 3.3 vLLM 서빙 실측 (WSL2)
 
-vLLM은 Windows 네이티브를 지원하지 않는다. WSL2 Ubuntu에서 돌려야 하고, 배포판·휠·모델까지
-약 30 GB가 필요하다. 이 호스트는 C: 여유가 2 GB여서 아직 수행하지 못했다(오픈 이슈 O-02b).
+vLLM은 Windows 네이티브를 지원하지 않으므로 WSL2에서 돌린다. 이 호스트에서 실제로 밟은 순서:
+
+**(1) WSL 준비** — 구버전 WSL은 커널 업데이트가 필요하고 그 설치는 **관리자 승인**이 필요하다
+(`wsl --update`를 관리자 cmd에서 1회 실행).
+
+**(2) 메모리 상한 확인** — `%USERPROFILE%\.wslconfig`가 `memory=2GB`로 묶여 있으면 모델이 안 올라간다.
+
+```ini
+[wsl2]
+memory=32GB
+swap=8GB
+processors=8
+localhostForwarding=true
+```
+
+**(3) 배포판을 D:로 이전** — rootfs vhdx는 기본적으로 C:에 있다. C: 여유가 없으면 옮긴다.
+구버전 WSL에는 `--manage --move`가 없으므로 export/import를 쓴다. **export 성공을 확인한 뒤에만
+unregister** 한다(되돌릴 수 없다). tar는 백업으로 남긴다.
+
+```powershell
+wsl --shutdown
+wsl --export Ubuntu-22.04 D:\wsl\ubuntu2204.tar          # 18 GB, 약 7분
+wsl --unregister Ubuntu-22.04                             # C: 20 GB 회수
+wsl --import Ubuntu-22.04 D:\wsl\Ubuntu-22.04 D:\wsl\ubuntu2204.tar --version 2
+```
+
+import 후에는 기본 사용자가 root가 된다. 설치를 끝낸 뒤 `/etc/wsl.conf`에 `[user] default=<이름>`을
+넣고 `wsl --shutdown`으로 복원한다.
+
+**(4) vLLM 설치** (Ubuntu 22.04의 python3.10으로 충분하다)
 
 ```bash
-# WSL2 Ubuntu (vhdx를 D:로 옮긴 뒤)
-python3.12 -m venv ~/vllm && source ~/vllm/bin/activate
-pip install vllm            # 0.33+ 휠은 CUDA 13 전용. 드라이버가 낮으면 0.32.x 고정
-export HF_HOME=/mnt/d/hf
+apt-get install -y python3.10-venv python3-pip
+python3 -m venv /opt/vllm && /opt/vllm/bin/pip install -U pip
+/opt/vllm/bin/pip install vllm        # 이 호스트: vllm 0.31.0 / torch 2.13+cu130
+/opt/vllm/bin/python -c "import torch; print(torch.cuda.get_device_name(0))"
 ```
+
+**(5) 모델을 WSL 로컬 디스크로 복사** — `/mnt/d`는 9p 경유라 15 GB 로딩이 느리다. 서버를 여러 번
+띄우는 스윕에서는 한 번 복사해두는 편이 빠르다 (`HF_HOME=/root/hf`).
+
+**(6) 스윕 실행** — 스크립트는 `experiments/wsl/`에 있다 (WSL에서는 `/mnt/d/...` 경로로 접근).
+
+```powershell
+.\experiments\run_vllm_sweep.ps1              # 구성마다 wsl --shutdown → run_cfg.sh
+python -m kvtier.cli benchsum                 # bench.jsonl → 표 + figures/vllm_bench.png
+```
+
+`run_cfg.sh`는 **구성 하나당 WSL 세션 하나**를 쓴다. WSL은 실행 프로세스가 끝나면 VM 세션을 내리고
+그때 서버도 함께 죽으므로, 이 구조가 곧 뒷정리다.
+
+### 이 환경에서 실제로 밟은 함정 (전부 재현됨)
+
+| 증상 | 원인 | 조치 |
+|---|---|---|
+| `FileNotFoundError: 'ninja'` | torch.compile이 `ninja`를 PATH에서 찾음 | `pip install ninja` + `export PATH="/opt/vllm/bin:$PATH"` |
+| `nvcc fatal: Unknown option '--compress-mode=size'` | flashinfer JIT이 이미지의 구버전 `/usr/local/cuda/bin/nvcc`를 씀 | `VLLM_USE_FLASHINFER_SAMPLER=0` (샘플링은 측정 대상 아님) |
+| `InductorError: module ... has no attribute 'call'` | inductor 캐시 충돌 | 캐시 삭제 + `--enforce-eager` (모든 구성에 동일 적용) |
+| `Free memory ... less than desired GPU memory utilization (0.92)` | 기본 0.92 = 22 GiB > 실제 여유 21.9 GiB | `--gpu-memory-utilization 0.85` (KV 용량은 `--kv-cache-memory-bytes`가 고정) |
+| 스윕이 첫 구성 후 통째로 종료 | `pkill -f "vllm serve"`가 **WSL 세션 래퍼까지 매칭** | 패턴 kill 금지. 구성 전환은 `wsl --shutdown` |
+| `Wsl/Service/ERROR_NETNAME_DELETED` | GPU를 쥔 엔진을 SIGKILL | 같음 — kill 대신 세션 종료로 정리 |
+| KV 4.5 GiB에서 기동 중 세션 종료 | WDDM이 데스크톱용 메모리를 점유해 WSL의 실사용 상한이 더 낮음 | 3 GiB 이하로 측정, 한계로 기록 |
+| offload 커넥터가 기동 직후 종료 | WSL GPU 스택이 pinned host memory 미제공 + `expandable_segments` 비호환 | 호스트 계층은 `kvexp`로 측정 (D-12) |
 
 서버 기동 — **KV 용량을 명시 고정**하는 것이 이 실험의 핵심이다.
 

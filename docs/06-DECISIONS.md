@@ -99,6 +99,25 @@
   구성 간 **비율**로만 읽는다.
 - **되돌리는 조건**: WSL 커널 업데이트가 끝나면 vLLM으로 같은 비교를 다시 돌려 두 결과를 나란히 보고한다.
 
+## D-13. vLLM 실측은 WSL2 + eager 모드로 하고, 막힌 축은 막혔다고 적는다
+
+- **맥락**: WSL2에 vLLM 0.31.0을 올려 서빙 실측을 수행했다. 그 과정에서 네 가지가 걸렸고 각각 다르게 처리했다.
+- **처리**:
+  1. `ninja` 없음 → 설치, `PATH`에 venv `bin` 추가.
+  2. flashinfer JIT가 구버전 `/usr/local/cuda/bin/nvcc`의 미지원 옵션(`--compress-mode`)을 씀 →
+     `VLLM_USE_FLASHINFER_SAMPLER=0`. 샘플링은 측정 대상이 아니므로 손해 없음.
+  3. inductor 캐시 충돌(`module ... has no attribute 'call'`) → 캐시 삭제 + `--enforce-eager`.
+     **구성 간 비교가 목적**이므로 모든 구성에 동일하게 적용하고, TPOT 절대값은 보수적이라고 명시.
+  4. 기동 시 `gpu_memory_utilization` 기본 0.92(22 GiB) > 실제 여유 21.9 GiB →
+     `--gpu-memory-utilization 0.85`. KV 용량은 `--kv-cache-memory-bytes`가 고정하므로 결과에 영향 없음.
+- **측정 불가로 남긴 것**: KV 4.5 GiB(기동 중 WSL 세션 종료 — WDDM이 데스크톱 메모리를 점유해 상한이 낮음),
+  KV offload(커넥터가 pinned host memory를 요구하는데 WSL GPU 스택이 제공하지 않음, 추가로
+  `expandable_segments`와 비호환). **둘 다 "실패"가 아니라 환경 제약으로 기록**하고, 호스트 계층 효과는
+  `kvexp`(D-12)로 측정했다.
+- **운영 함정 하나 더**: 스크립트에서 `pkill -f "vllm serve"`를 쓰면 WSL 세션 래퍼까지 매칭되어 스윕 자체가
+  죽는다. 그리고 GPU를 쥔 엔진을 SIGKILL하면 WSL 세션이 통째로 끊긴다(`ERROR_NETNAME_DELETED`).
+  그래서 구성 전환은 `wsl --shutdown`으로 한다.
+
 ## D-09. 문서는 한국어, 코드와 주석은 영어
 
 - **근거**: 독자는 한국 기업 면접관이고, 코드는 공개 저장소에서 제3자가 읽는다. 둘을 섞으면 둘 다 나빠진다.
@@ -111,7 +130,9 @@
 |---|---|---|---|---|
 | O-01 | Mooncake / Azure 2024 trace 라이선스 미확인 | 재배포 불가 | `data/` git 제외, URL만 커밋 | 저장소 LICENSE 확인 후 `01-PLAN.md`에 명시 |
 | ~~O-02~~ | ~~GPU 보정 미수행~~ | — | **완료 2026-12-02**: `results/calibration.json`, 오차표, `figures/calibration.png` | — |
-| O-02b | vLLM 서빙 실측 미수행 — WSL 커널 업데이트에 **관리자 승인 필요**(비대화형 세션 불가), 그 후 vhdx 20 GB를 C:→D: 이전해야 함 | 스케줄러·배칭이 있는 상태의 엔진 거동 미검증 | 메커니즘은 `kvexp`로 실측 완료(D-12), 스케줄러 효과만 미검증으로 명시 | 사용자가 `wsl --update` 승인 → `wsl --export/--import`로 D: 이전 → vLLM 설치 |
+| ~~O-02b~~ | ~~vLLM 서빙 실측 미수행~~ | — | **완료 2026-12-02**: WSL2 + vLLM 0.31.0, prefix on/off와 KV 용량 2수준 측정 (`results/vllm_summary.json`) | — |
+| O-10 | vLLM에서 KV offload·KV 4.5 GiB 측정 불가 (WSL 한계: pinned memory 미제공, WDDM 메모리 상한) | 엔진 레벨 offload 거동 미검증 | 호스트 계층은 `kvexp`로 측정, 한계를 문서에 명시 | 리눅스 네이티브 장비 또는 WSL이 pinned memory를 지원할 때 재시도 |
+| O-11 | vLLM 측정이 eager 모드 (inductor 캐시 충돌 회피) | TPOT 절대값이 보수적 | 모든 구성에 동일 적용, 비율로 해석 | 캐시 문제 해결 후 compile 모드로 재측정해 두 값 병기 |
 | O-03 | Ampere FP8 KV 지원 불확실 | 용량 2배 실측 불가 | 분석식만 사용 | 3090 Ti에서 `--kv-cache-dtype fp8` 실행 결과 기록 |
 | O-08 | HF eager 디코드 오버헤드 95.7 ms/token | TPOT 절대값을 서빙 스택 수치로 읽으면 안 됨 | `decode_overhead_ms`로 분리, 기본 미적용 | vLLM 실측으로 해당 런타임의 오버헤드 측정 |
 | O-09 | 8B 실측 시 4K prefill이 24 GB를 꽉 채워 극단적으로 느려짐 | 긴 prefill 측정 불가 | `--prefill-max 1024`로 제한해 측정 | `--max-model-len` 축소 또는 더 큰 카드 |

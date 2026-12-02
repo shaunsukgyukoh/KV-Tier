@@ -11,7 +11,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import plots, sim, tier, traces
+from . import sim, tier, traces  # `plots` is imported lazily: bench must not need matplotlib
 from .kvcalc import GPUS, GiB, MODELS, fmt_bytes, kv_capacity_after_weights
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -50,6 +50,7 @@ def cmd_stats(args) -> int:
 
 
 def cmd_sweep(args) -> int:
+    from . import plots
     model = MODELS[args.model]
     tr = _load(args.trace, args.limit)
     caps = [int(2**i) for i in range(args.min_exp, args.max_exp + 1)]
@@ -68,6 +69,7 @@ def cmd_sweep(args) -> int:
 
 
 def cmd_demand(args) -> int:
+    from . import plots
     model = MODELS[args.model]
     tr = _load(args.trace, args.limit)
     s = sim.concurrent_kv_demand(tr, model.kv_bytes_per_token(), args.tpot_ms,
@@ -85,6 +87,7 @@ def cmd_demand(args) -> int:
 
 
 def cmd_tier(args) -> int:
+    from . import plots
     model, gpu = MODELS[args.model], GPUS[args.gpu]
     keys = ["dram-pcie4", "cxl-pool", "nvme"]
     curve = [(t, tier.prefill_ms(model, gpu, t),
@@ -101,6 +104,7 @@ def cmd_tier(args) -> int:
 
 def cmd_eval(args) -> int:
     """Everything the report claims, in one run, no GPU required."""
+    from . import plots
     model, gpu = MODELS[args.model], GPUS[args.gpu]
     bpt = model.kv_bytes_per_token()
     cal = tier.Calibration()
@@ -337,6 +341,7 @@ def _render_eval_md(s: dict) -> str:
 
 def cmd_calibrate(args) -> int:
     """Measure the GPU, then report how wrong the assumed model was."""
+    from . import plots
     from . import hwbench
     model, gpu = MODELS[args.model], GPUS[args.gpu]
     payload = hwbench.run(args.gpu, args.hf, args.model, RESULTS / args.out,
@@ -413,6 +418,7 @@ def cmd_calibrate(args) -> int:
 
 def cmd_kvexp(args) -> int:
     """Measure prefix reuse and host offload on real KV tensors (needs CUDA)."""
+    from . import plots
     from . import kvexp
     spec = MODELS[args.model]
     tr = _load(args.trace, args.limit * 4)
@@ -439,6 +445,35 @@ def cmd_kvexp(args) -> int:
         if "ttft_p50_speedup_vs_no_cache" in r:
             print(f"  {r['config']}: TTFT p50 x{r['ttft_p50_speedup_vs_no_cache']} faster "
                   f"than no cache")
+    return 0
+
+
+def cmd_benchsum(args) -> int:
+    """Aggregate results/bench.jsonl (real vLLM runs) into a table and a figure."""
+    from . import plots
+    src = RESULTS / "bench.jsonl"
+    if not src.exists():
+        print("no results/bench.jsonl — run `kvtier bench` against a server first",
+              file=sys.stderr)
+        return 2
+    rows = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line]
+    keep = [r for r in rows if not r["tag"].startswith(("warmup", "smoke", "diag"))]
+    # last run wins if a tag was measured more than once
+    by_tag = {r["tag"]: r for r in keep}
+    order = [t for t in args.order.split(",") if t in by_tag] or sorted(by_tag)
+    table = [by_tag[t] for t in order]
+
+    print(f"{'configuration':<26}{'TTFT p50':>10}{'p99':>10}{'TPOT p50':>10}"
+          f"{'req/s':>8}{'hit':>8}{'SLO':>8}")
+    for r in table:
+        hit = "-" if r.get("prefix_hit_rate") is None else f"{r['prefix_hit_rate'] * 100:.1f}%"
+        print(f"{r['tag']:<26}{r['ttft_p50']:>10.0f}{r['ttft_p99']:>10.0f}"
+              f"{r['tpot_p50']:>10.1f}{r['request_throughput']:>8.2f}{hit:>8}"
+              f"{r['slo_attainment'] * 100:>7.1f}%")
+    _write("vllm_summary.json", {"source": "results/bench.jsonl", "configs": table})
+    plots.fig_vllm_bench(table, FIGURES / "vllm_bench.png",
+                         args.title or "vLLM 0.31 on RTX 3090 Ti (WSL2), Qwen3-8B: measured")
+    print(f"\nwrote {RESULTS}\\vllm_summary.json and {FIGURES}\\vllm_bench.png")
     return 0
 
 
@@ -545,6 +580,11 @@ def build_parser() -> argparse.ArgumentParser:
     kx.add_argument("--host-gib", type=float, default=12.0)
     kx.add_argument("--out", default="kvexp.json")
     kx.set_defaults(func=cmd_kvexp)
+
+    bs = sub.add_parser("benchsum", help="summarise measured vLLM runs")
+    bs.add_argument("--order", default="kv3GiB_prefixOFF,kv3GiB_prefixON,kv1.5GiB_prefixON")
+    bs.add_argument("--title", default="")
+    bs.set_defaults(func=cmd_benchsum)
 
     be = sub.add_parser("bench", help="replay against a running vLLM server")
     be.add_argument("--trace", default="synthetic-agents")

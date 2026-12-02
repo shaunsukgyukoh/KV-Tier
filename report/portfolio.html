@@ -439,7 +439,47 @@
       나오지만, 호스트 계층을 더하면 56%가 캐시에서 나오고 TTFT가 6.3배 줄어듭니다.</figcaption>
   </figure>
 
-  <div class="foot"><span>KV-Tier · 5 / 7</span><span>메커니즘 실측</span></div>
+  <h3>그리고 진짜 서빙 엔진에서도 같은 결론이 나왔습니다</h3>
+  <p>vLLM 0.31을 WSL2에 올려(그 과정 자체가 한 편의 트러블슈팅이었습니다 — 아래 메모) 같은 trace를
+  재생했습니다. prefix hit rate는 vLLM <code>/metrics</code> 카운터의 <b>구간 증분</b>으로 집계했습니다.</p>
+
+  <table>
+    <tr><th style="width:30%">구성</th><th class="n">TTFT p50</th><th class="n">p99</th>
+        <th class="n">TPOT p50</th><th class="n">처리량</th><th class="n">prefix hit</th><th class="n">SLO</th></tr>
+    <tr><td>KV 3 GiB, prefix <b>OFF</b></td><td class="n">1,216 ms</td><td class="n">4,217</td>
+        <td class="n">200.2</td><td class="n">2.30/s</td><td class="n">—</td><td class="n">18.3 %</td></tr>
+    <tr class="hi"><td>KV 3 GiB, prefix <b>ON</b></td><td class="n">857 ms</td><td class="n">4,166</td>
+        <td class="n">131.8</td><td class="n">3.07/s</td><td class="n">30.0 %</td><td class="n">25.8 %</td></tr>
+    <tr><td>KV <b>1.5 GiB</b>, prefix ON</td><td class="n">1,648 ms</td><td class="n">6,554</td>
+        <td class="n">76.3</td><td class="n">2.63/s</td><td class="n">25.8 %</td><td class="n">22.5 %</td></tr>
+  </table>
+
+  <div class="withnote">
+    <div>
+      <p>같은 용량에서 prefix caching을 켜면 <strong>TTFT p50 −29.5%, 처리량 +33%, SLO 충족률 +7.5pp</strong>.
+      그리고 prefix caching을 켠 채 <strong>용량만 절반으로 줄이면 hit rate가 30.0%에서 25.8%로 떨어지고
+      TTFT p50이 92% 늘어납니다.</strong> 용량이 곧 TTFT라는 결론이 엔진 레벨에서 재현됐습니다.</p>
+      <p>한 가지 함정도 측정됐습니다. 용량을 줄이면 <strong>TPOT은 오히려 좋아 보입니다</strong>(131.8 → 76.3 ms).
+      동시에 처리되는 요청이 줄어 스텝당 읽는 KV가 작아지기 때문입니다. 지표 하나만 보면 "용량을 줄였더니
+      빨라졌다"는 엉뚱한 결론이 나옵니다 — TTFT·처리량·SLO를 함께 봐야 하는 이유입니다.</p>
+    </div>
+    <div class="note">
+      <b>막힌 것은 막혔다고 적었습니다</b><br>
+      KV 4.5 GiB는 기동 중 WSL 세션이 통째로 내려갔습니다(WDDM이 데스크톱용 메모리를 점유해 상한이 더 낮음).
+      KV offload는 커넥터가 pinned host memory를 요구하는데 WSL GPU 스택이 제공하지 않습니다.
+      <br><br>
+      그래서 호스트 계층 효과는 vLLM이 아니라 직접 구현한 <code>kvexp</code>가 측정합니다. 측정할 수 없는 것을
+      측정한 척하지 않는 쪽을 택했습니다.
+    </div>
+  </div>
+
+  <figure>
+    <img src="../figures/vllm_bench.png" alt="vLLM 실측">
+    <figcaption><b>그림 5.</b> vLLM 0.31 / Qwen3-8B / RTX 3090 Ti(WSL2, eager) 실측. 왼쪽 TTFT,
+      오른쪽은 prefix hit rate와 처리량. eager 모드라 TPOT 절대값은 보수적이며, 구성 간 비율로 읽어야 합니다.</figcaption>
+  </figure>
+
+  <div class="foot"><span>KV-Tier · 5 / 7</span><span>메커니즘·엔진 실측</span></div>
 </section>
 
 <!-- ========================= 6면 ========================= -->
@@ -448,13 +488,13 @@
 
   <figure>
     <img src="../figures/ttft_cdf.png" alt="TTFT 분포">
-    <figcaption><b>그림 5.</b> 계층 구성별 TTFT 분포(측정 상수 기반 model-predicted). 캐시 유무보다
+    <figcaption><b>그림 6.</b> 계층 구성별 TTFT 분포(측정 상수 기반 model-predicted). 캐시 유무보다
       <b>2차 계층의 크기</b>가 분포를 왼쪽으로 옮깁니다. 수직 점선이 2초 SLO입니다.</figcaption>
   </figure>
 
   <figure>
     <img src="../figures/tier_breakeven.png" alt="복원 대 재계산">
-    <figcaption><b>그림 6.</b> 재계산(검정)은 제곱으로 늘고 복원(색)은 선형입니다. 두 선이 만나는
+    <figcaption><b>그림 7.</b> 재계산(검정)은 제곱으로 늘고 복원(색)은 선형입니다. 두 선이 만나는
       지점이 손익분기이며, 실제로는 가장 짧은 프리픽스에서 이미 복원이 이깁니다.</figcaption>
   </figure>
 

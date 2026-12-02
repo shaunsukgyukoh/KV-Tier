@@ -192,6 +192,38 @@ def fig_kvexp(rows: list[dict], out: Path,
     return _save(fig, out)
 
 
+def fig_vllm_bench(rows: list[dict], out: Path,
+                   title: str = "Measured on vLLM") -> Path:
+    """Measured serving numbers: TTFT, prefix hit rate, throughput per configuration."""
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.4, 3.3))
+    labels = [r["tag"].replace("_", "\n") for r in rows]
+    idx = range(len(rows))
+    ax1.bar([i - 0.2 for i in idx], [r["ttft_p50"] for r in rows], width=0.4,
+            color=SERIES[0], label="TTFT p50")
+    ax1.bar([i + 0.2 for i in idx], [r["ttft_p99"] for r in rows], width=0.4,
+            color=SERIES[1], label="TTFT p99")
+    for i, r in zip(idx, rows):
+        ax1.annotate(f"{r['ttft_p50']:.0f}", (i - 0.2, r["ttft_p50"]),
+                     textcoords="offset points", xytext=(0, 3), ha="center", fontsize=7)
+    ax1.set_xticks(list(idx), labels, fontsize=7)
+    _style(ax1, "Time to first token (measured)", "", "ms")
+    ax1.legend(frameon=False, fontsize=7.5)
+
+    hits = [(r.get("prefix_hit_rate") or 0) * 100 for r in rows]
+    ax2.bar([i - 0.2 for i in idx], hits, width=0.4, color=SERIES[2],
+            label="prefix hit rate (%)")
+    ax2.bar([i + 0.2 for i in idx], [r["request_throughput"] * 10 for r in rows],
+            width=0.4, color=SERIES[3], label="throughput (req/s x10)")
+    for i, (h, r) in enumerate(zip(hits, rows)):
+        ax2.annotate(f"{h:.0f}%" if h else "off", (i - 0.2, h),
+                     textcoords="offset points", xytext=(0, 3), ha="center", fontsize=7)
+    ax2.set_xticks(list(idx), labels, fontsize=7)
+    _style(ax2, "Prefix reuse and throughput", "", "")
+    ax2.legend(frameon=False, fontsize=7.5)
+    fig.suptitle(title, fontsize=10.5, color=INK, x=0.02, ha="left")
+    return _save(fig, out)
+
+
 def fig_slo_heatmap(grid: list[list[float]], xlabels: list[str], ylabels: list[str],
                     out: Path, title: str = "SLO attainment: tier bandwidth x capacity") -> Path:
     fig, ax = plt.subplots(figsize=(6.2, 3.6))
@@ -227,6 +259,11 @@ def demo() -> None:
                       {"config": "GPU only (3 GiB)", "ttft_p50_ms": 300,
                        "ttft_p90_ms": 800, "token_reuse_rate": 0.6}],
                      d / "j.png").exists()
+    assert fig_vllm_bench([{"tag": "prefixOFF", "ttft_p50": 1216, "ttft_p99": 4217,
+                            "request_throughput": 2.3, "prefix_hit_rate": None},
+                           {"tag": "prefixON", "ttft_p50": 857, "ttft_p99": 4166,
+                            "request_throughput": 3.07, "prefix_hit_rate": 0.30}],
+                          d / "k.png").exists()
     assert fig_link_chunks([{"chunk_bytes": 65536, "gbps": 1.7},
                             {"chunk_bytes": 2097152, "gbps": 10.8}], d / "i.png",
                            peak=11.7).exists()
