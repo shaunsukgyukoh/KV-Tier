@@ -1,0 +1,22 @@
+key,value
+measured_at,2026-12-03T01:26:59
+device,Jetson AGX Orin
+l4t_release,"# R35 (release), REVISION: 2.1, GCID: 32413640, BOARD: t186ref, EABI: aarch64, DATE: Tue Jan 24 23:38:33 UTC 2023"
+jetpack,5.1-b147
+cuda_toolkit,11.4.19-1
+cudnn,8.6.0.166-1+cuda11.4
+kernel,5.10.104-tegra
+python,Python 3.8.10
+torch,2.0.0+nv23.05 cuda 11.4
+transformers,"4.46.3 (attention: eager, transformers refuses SDPA on torch<2.1.1)"
+gpu_props,"_CudaDeviceProperties(name='Orin', major=8, minor=7, total_memory=62796MB, multi_processor_count=16)"
+nvpmodel,NV Power Mode: MAXN 0
+jetson_clocks,"applied by the user (sudo jetson_clocks); verified GPU min=max=cur=1300500000 Hz, CPU0 2201600 kHz; EMC freq unreadable without root"
+gpu_freq_min_max_hz,306000000/1300500000
+mem_total,61 GiB
+cpu_cores,12
+nvme,Seagate ZP2000GM30004  1.8T
+tegrastats_idle,"12-03-2026 00:19:08 RAM 9484/62797MB (lfb 10109x4MB) SWAP 0/31398MB (cached 0MB) CPU [7%@1344,21%@1344,13%@1344,13%@1344,7%@960,1%@960,5%@960,1%@960,6%@729,15%@729,25%@729,14%@729] EMC_FREQ 0% GR3D_FREQ 30% CV0@-256C CPU@51.781C Tboard@39C SOC2@47.843C Tdiode@41C SOC0@48.437C CV1@-256C GPU@47.406C tj@51.781C SOC1@48.125C CV2@-256C"
+concurrent_load,desktop session still active (VS Code + this Claude Code session); Chrome closed by user
+nvidia_smi,not available on Jetson
+tegrastats_pinned,"12-03-2026 01:27:03 RAM 15239/62797MB (lfb 3184x4MB) SWAP 0/31398MB (cached 0MB) CPU [9%@2201,10%@2201,13%@2201,7%@2201,4%@2201,9%@2201,10%@2201,8%@2201,6%@2201,10%@2201,7%@2201,10%@2201] EMC_FREQ 0% GR3D_FREQ 20% CV0@-256C CPU@50.843C Tboard@38C SOC2@46.906C Tdiode@40C SOC0@47.406C CV1@-256C GPU@46.156C tj@50.937C SOC1@47.093C CV2@-256C"

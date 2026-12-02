@@ -197,6 +197,39 @@ python -m kvtier.cli bench --trace mooncake-toolagent --scale 0.25 `
   nvidia-smi --query-gpu=name,driver_version,memory.total,clocks.max.sm,power.limit --format=csv > results\env.csv
   ```
 
+### 3.4 Jetson AGX Orin 64GB (JetPack 5.1, 실행 완료)
+
+두 번째 대역폭 점, 통합 메모리, NVMe 계층을 위한 장비. 결정 배경은 D-14·D-15, 남은 제약은 O-12·O-13.
+
+```bash
+# 측정 전 1회, 사람이 실행 (sudo). 이후 GPU min=max=cur=1300.5 MHz를 sysfs로 확인
+sudo jetson_clocks
+# torch: NVIDIA의 JP5.1 cp38 휠만 동작한다 (PyPI 휠은 Jetson CUDA 불가)
+python3.8 -m venv .venv-hw
+curl -LO https://developer.download.nvidia.com/compute/redist/jp/v511/pytorch/torch-2.0.0+nv23.05-cp38-cp38-linux_aarch64.whl
+.venv-hw/bin/pip install ./torch-2.0.0+nv23.05-cp38-cp38-linux_aarch64.whl "numpy<1.25" "matplotlib<3.8" transformers==4.46.3 accelerate
+# libopenblas.so.0가 없으면: sudo 없이 deb를 풀어 venv에 넣고 .pth로 미리 로드
+apt-get download libopenblas0-pthread && dpkg -x libopenblas0-pthread_*.deb x && cp -a x/usr/lib/aarch64-linux-gnu/openblas-pthread/* .venv-hw/lib/extra/
+echo "import ctypes; ctypes.CDLL('$PWD/.venv-hw/lib/extra/libopenblas.so.0', mode=ctypes.RTLD_GLOBAL)" > .venv-hw/lib/python3.8/site-packages/00_jetson_openblas.pth
+# 분석·게이트용 인터프리터는 별도 (저장소 코드는 3.10+ 문법)
+uv venv .venv --python 3.11 && uv pip install --python .venv/bin/python -r requirements.txt
+
+.venv-hw/bin/python -m kvtier.cli calibrate --gpu orin-agx-64 --model qwen2.5-7b \
+    --hf Qwen/Qwen2.5-7B-Instruct --out calibration_orin.json
+.venv-hw/bin/python -m kvtier.cli kvexp --hf Qwen/Qwen2.5-7B-Instruct --model qwen2.5-7b \
+    --trace mooncake-conversation --scale 0.25 --block 256 --limit 400 --max-tokens 4096 \
+    --gpu-gib 2 --sweep 2,8,16 --l2 both --host-gib 16 --nvme-gib 32 --out kvexp_orin_sweep.json
+```
+
+- **출력 파일은 전부 새 이름**이다(`calibration_orin.json`, `calibration_report_orin.json`,
+  `figures/*_orin*.png`). `--out`이 기본값이 아니면 calibrate가 그림·리포트에 접미사를 붙인다.
+- 장비 상태는 `nvidia-smi` 대신 `results/env_orin.csv`(nvpmodel, tegrastats, L4T, 클럭 고정 여부).
+- **NVMe 계층**(`--l2 nvme`)은 축출된 KV를 `data/kvspill/`에 파일로 쓰고 `fsync` +
+  `posix_fadvise(DONTNEED)`로 페이지 캐시에서 내린다. 61 GB RAM이 디스크 읽기를 숨기지 않게 하기 위해서다.
+  복원 시간은 실제 SSD 읽기 + 통합 풀 내 복사다. 설정이 끝나면 파일은 지운다.
+- **통합 메모리 주의**: 호스트 계층과 GPU 캐시가 **같은 LPDDR5 풀**을 쓴다. 그래서 "pinned host" 행은
+  PCIe 결과가 아니라 풀 내부 복사 엔진(35.8 GB/s) 결과이고, 그 용량은 GPU 캐시와 경쟁한다. NVMe는 경쟁하지 않는다.
+
 ## 4. 트러블슈팅
 
 | 증상 | 원인 | 조치 |

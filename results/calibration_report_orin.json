@@ -1,0 +1,50 @@
+{
+  "payload_path": "results/calibration_orin.json",
+  "comparison": [
+    {
+      "quantity": "weights (GiB)",
+      "assumed": 14.18519115447998,
+      "measured": 14.18519115447998
+    },
+    {
+      "quantity": "KV bytes/token",
+      "assumed": 57344,
+      "measured": 57344.0
+    },
+    {
+      "quantity": "prefill 512 tok (ms)",
+      "assumed": 527.7986324479999,
+      "measured": 516.95
+    },
+    {
+      "quantity": "prefill 1024 tok (ms)",
+      "assumed": 1062.6713286776471,
+      "measured": 860.29
+    },
+    {
+      "quantity": "prefill 2048 tok (ms)",
+      "assumed": 2153.6389124818825,
+      "measured": 2894.2
+    },
+    {
+      "quantity": "prefill 4096 tok (ms)",
+      "assumed": 4420.462845470118,
+      "measured": 7021.6
+    },
+    {
+      "quantity": "TPOT @ctx 0 (ms)",
+      "assumed": 92.96406875000001,
+      "measured": 93.39
+    },
+    {
+      "quantity": "TPOT @ctx 2048 (ms)",
+      "assumed": 93.68086874999999,
+      "measured": 120.307
+    },
+    {
+      "quantity": "TPOT @ctx 8192 (ms)",
+      "assumed": 95.83126875,
+      "measured": 239.064
+    }
+  ]
+}
