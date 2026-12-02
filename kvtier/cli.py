@@ -432,7 +432,10 @@ def cmd_kvexp(args) -> int:
           f"({spec.block_bytes(args.block) / (1024 ** 2):.0f} MiB of KV each)")
     payload = kvexp.run(args.hf, spec, tr, args.block, args.limit, args.gpu_gib,
                         args.host_gib, out_path=RESULTS / args.out,
-                        max_tokens=args.max_tokens)
+                        max_tokens=args.max_tokens, l2=args.l2,
+                        disk_dir=Path(args.disk_dir) if args.disk_dir else None,
+                        sweep_gib=tuple(float(x) for x in args.sweep.split(",") if x),
+                        nvme_gib=args.nvme_gib)
 
     rows = payload["configs"]
     base = next((r for r in rows if r["config"] == "no prefix cache"), rows[0])
@@ -581,7 +584,17 @@ def build_parser() -> argparse.ArgumentParser:
                     help="cap on prompt tokens per request (24 GB cannot prefill a "
                          "100K-token request from this trace)")
     kx.add_argument("--gpu-gib", type=float, default=3.0)
-    kx.add_argument("--host-gib", type=float, default=12.0)
+    kx.add_argument("--host-gib", type=float, default=12.0,
+                    help="second-tier capacity (pinned host or NVMe)")
+    kx.add_argument("--l2", default="host", choices=("host", "nvme", "both"),
+                    help="second tier: pinned host memory, files on NVMe, or both")
+    kx.add_argument("--nvme-gib", type=float, default=None,
+                    help="NVMe tier capacity when it differs from --host-gib (it does not "
+                         "use the unified pool, so it can exceed it)")
+    kx.add_argument("--disk-dir", default="",
+                    help="spill directory for --l2 nvme (default data/kvspill)")
+    kx.add_argument("--sweep", default="",
+                    help="extra GPU-only capacities in GiB, e.g. 2,8,16,32")
     kx.add_argument("--out", default="kvexp.json")
     kx.set_defaults(func=cmd_kvexp)
 
