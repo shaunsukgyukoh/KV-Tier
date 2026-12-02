@@ -346,6 +346,10 @@ def cmd_calibrate(args) -> int:
     model, gpu = MODELS[args.model], GPUS[args.gpu]
     payload = hwbench.run(args.gpu, args.hf, args.model, RESULTS / args.out,
                           args.prefill_max, args.ctx_max)
+    # A non-default --out (e.g. calibration_orin.json) must not overwrite the
+    # committed figures/report of the active calibration: suffix them instead.
+    tag = "" if args.out == "calibration.json" else "_" + Path(args.out).stem.replace(
+        "calibration_", "")
 
     print(f"\nGPU: {payload['gpu_name_measured']}  ({payload['host']})")
     print(f"  read bandwidth   {payload['read_gbps']:>8.1f} GB/s   "
@@ -362,7 +366,7 @@ def cmd_calibrate(args) -> int:
         for r in chunks:
             print(f"    {r['chunk_bytes'] / 1024:>9.0f} KiB  {r['gbps']:>6.2f} GB/s"
                   f"  ({r['gbps'] / payload['link_gbps'] * 100:>3.0f}% of peak)")
-        plots.fig_link_chunks(chunks, FIGURES / "link_chunks.png", payload["link_gbps"],
+        plots.fig_link_chunks(chunks, FIGURES / f"link_chunks{tag}.png", payload["link_gbps"],
                               f"KV restore bandwidth vs transfer size "
                               f"({payload['gpu_name_measured']}, measured)")
 
@@ -402,12 +406,12 @@ def cmd_calibrate(args) -> int:
                        tier.tpot_ms(model, gpu, d["ctx_tokens"], cal=fitted),
                        d["tpot_ms"]) for d in m["decode"]]
         plots.fig_calibration(prefill_pts, decode_pts,
-                              FIGURES / "calibration.png",
+                              FIGURES / f"calibration{tag}.png",
                               f"{args.hf} on {payload['gpu_name_measured']}: "
                               f"model vs measured")
-        print(f"  figure -> {FIGURES}\\calibration.png")
+        print(f"  figure -> {FIGURES / f'calibration{tag}.png'}")
 
-    _write("calibration_report.json", {"payload_path": "results/calibration.json",
+    _write(f"calibration_report{tag}.json", {"payload_path": f"results/{args.out}",
                                        "comparison": [{"quantity": n, "assumed": p,
                                                        "measured": q} for n, p, q in rows]})
     print(f"\nwrote {RESULTS / args.out}" + ("  —  now run: python -m kvtier.cli "
