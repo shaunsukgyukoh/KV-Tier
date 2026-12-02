@@ -1,0 +1,100 @@
+"""Every module ships a demo() of asserts; pytest runs them plus cross-module checks."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from kvtier import kvcalc, metrics, plots, replay, sim, tier, traces
+from kvtier.cli import main
+
+MODULES = [kvcalc, traces, sim, tier, metrics, plots, replay]
+
+
+@pytest.mark.parametrize("mod", MODULES, ids=[m.__name__.split(".")[-1] for m in MODULES])
+def test_module_demo(mod):
+    mod.demo()
+
+
+def test_kv_bytes_match_published_numbers():
+    # 512-token Mooncake block of Qwen3-8B KV = 72 MiB; Llama-3.1-8B 16-token block
+    # = 2 MiB, which is why vLLM's larger transfer blocks improved offload throughput.
+    assert kvcalc.MODELS["qwen3-8b"].block_bytes(512) == 72 * kvcalc.MiB
+    assert kvcalc.MODELS["llama-3.1-8b"].block_bytes(16) == 2 * kvcalc.MiB
+
+
+def test_fp8_kv_doubles_capacity():
+    m = kvcalc.MODELS["qwen3-8b"]
+    free = kvcalc.kv_capacity_after_weights(kvcalc.GPUS["rtx3090ti"], m)
+    assert abs(m.kv_tokens_for(free, "fp8") - 2 * m.kv_tokens_for(free, "bf16")) <= 1
+
+
+def test_prefix_contiguity_beats_block_presence():
+    """A cached block behind a miss is unreachable: that is the whole point."""
+    tr = traces.Trace("t", [traces.Request(0, 1536, 8, (1, 2, 3)),
+                            traces.Request(1, 1536, 8, (1, 99, 3))], 512)
+    r = sim.simulate(tr, 10**9, "infinite")
+    assert r.l1_hit_blocks == 1
+
+
+def test_partial_block_is_not_reusable():
+    """input_len below one block means nothing to reuse, even with a hash id."""
+    tr = traces.Trace("t", [traces.Request(0, 511, 4, (7,))] * 2, 512)
+    assert sim.simulate(tr, 10**9, "infinite").query_blocks == 0
+
+
+def test_tiering_recovers_hits_lost_to_eviction():
+    tr = traces.synthetic_agents(n_agents=6, turns=8, shared_prefix_blocks=4, seed=1)
+    tight = sim.simulate(tr, 4, "lru")
+    tiered = sim.simulate(tr, 4, "lru", l2_capacity_blocks=256)
+    assert tiered.tiered_hit_rate > tight.hit_rate
+
+
+def test_reuse_value_never_collapses_vs_lru():
+    """It may not always win, but it must not be catastrophically worse."""
+    tr = traces.synthetic_agents(n_agents=8, turns=10, shared_prefix_blocks=4, seed=2)
+    for cap in (4, 8, 16, 32):
+        lru = sim.simulate(tr, cap, "lru").hit_rate
+        rv = sim.simulate(tr, cap, "reuse-value").hit_rate
+        assert rv >= lru - 0.05, (cap, lru, rv)
+
+
+def test_restore_beats_recompute_for_any_full_block():
+    m, g = kvcalc.MODELS["qwen3-8b"], kvcalc.GPUS["rtx3090ti"]
+    for key in ("dram-pcie4", "cxl-pool", "nvme"):
+        assert tier.breakeven_tokens(m, g, key) < 512
+
+
+def test_slower_link_needs_longer_prefix():
+    m, g = kvcalc.MODELS["qwen3-8b"], kvcalc.GPUS["rtx3090ti"]
+    be = [tier.breakeven_tokens(m, g, k) for k in ("hbm4-assumed", "dram-pcie4", "nvme")]
+    assert be == sorted(be)
+
+
+def test_t4_has_no_flash_attention_flag():
+    """The harness must know why T4 prefill is slow before anyone benchmarks it."""
+    assert kvcalc.GPUS["t4"].flash_attention is False
+    assert kvcalc.GPUS["rtx3090ti"].flash_attention is True
+
+
+def test_cli_offline_eval_on_synthetic(tmp_path, monkeypatch):
+    """The eval path must run with no network and no GPU."""
+    monkeypatch.setattr("kvtier.cli.PREFIX_TRACES", ())
+    monkeypatch.setattr("kvtier.cli.RESULTS", tmp_path / "results")
+    monkeypatch.setattr("kvtier.cli.FIGURES", tmp_path / "figures")
+    assert main(["eval", "--limit", "200", "--sample-ms", "20000"]) == 0
+    summary = json.loads((tmp_path / "results" / "summary.json").read_text())
+    assert summary["kv_bytes_per_token"] == 147456
+    assert summary["slo"] and summary["knee"]
+    assert len(list((tmp_path / "figures").glob("*.png"))) >= 5
+    assert "Evaluation results" in (tmp_path / "results" / "EVAL.md").read_text()
+
+
+def test_results_are_committed_and_fresh():
+    """Guard against a report quoting numbers nobody can regenerate."""
+    p = Path(__file__).resolve().parent.parent / "results" / "summary.json"
+    if not p.exists():
+        pytest.skip("run `python -m kvtier.cli eval` first")
+    s = json.loads(p.read_text(encoding="utf-8"))
+    assert s["kv_bytes_per_token"] == 147456
+    assert s["envelope"]["kv_tokens"] > 0

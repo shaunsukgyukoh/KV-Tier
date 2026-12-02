@@ -1,0 +1,13 @@
+# traces are downloaded, not redistributed (license not verified — docs/06-DECISIONS.md D-07)
+data/
+*.part
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.venv*/
+.playwright-mcp/
+
+# local Claude Code settings
+.claude/

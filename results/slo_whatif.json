@@ -1,0 +1,46 @@
+{
+  "no prefix cache": {
+    "requests": 4000,
+    "ttft_slo_ms": 2000.0,
+    "tpot_slo_ms": 50.0,
+    "ttft_ok": 0.2893,
+    "tpot_ok": 1.0,
+    "attainment": 0.2893,
+    "hit_rate": 0.0,
+    "tiered_hit_rate": 0.0,
+    "ttft_p50_ms": 5119.0
+  },
+  "GPU only (97 blocks)": {
+    "requests": 4000,
+    "ttft_slo_ms": 2000.0,
+    "tpot_slo_ms": 50.0,
+    "ttft_ok": 0.3085,
+    "tpot_ok": 1.0,
+    "attainment": 0.3085,
+    "hit_rate": 0.0376,
+    "tiered_hit_rate": 0.0376,
+    "ttft_p50_ms": 4739.4
+  },
+  "GPU + host DRAM": {
+    "requests": 4000,
+    "ttft_slo_ms": 2000.0,
+    "tpot_slo_ms": 50.0,
+    "ttft_ok": 0.3108,
+    "tpot_ok": 1.0,
+    "attainment": 0.3108,
+    "hit_rate": 0.0376,
+    "tiered_hit_rate": 0.0414,
+    "ttft_p50_ms": 4739.4
+  },
+  "GPU + CXL pool": {
+    "requests": 4000,
+    "ttft_slo_ms": 2000.0,
+    "tpot_slo_ms": 50.0,
+    "ttft_ok": 0.3815,
+    "tpot_ok": 1.0,
+    "attainment": 0.3815,
+    "hit_rate": 0.0376,
+    "tiered_hit_rate": 0.1469,
+    "ttft_p50_ms": 3633.8
+  }
+}

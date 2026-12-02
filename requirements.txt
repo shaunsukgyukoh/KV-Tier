@@ -1,0 +1,9 @@
+# Offline analysis, simulation, figures, notebooks, gate. No GPU needed.
+numpy>=1.24
+matplotlib>=3.7
+pytest>=7.4
+nbformat>=5.9
+requests>=2.31
+
+# Hardware benchmarking lives in a separate Python 3.12 venv; see docs/07-OPERATIONS.md
+# vllm>=0.32

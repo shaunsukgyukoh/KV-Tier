@@ -1,0 +1,225 @@
+{
+  "model": "qwen3-8b",
+  "gpu": "RTX 3090 Ti",
+  "kv_bytes_per_token": 147456,
+  "limit": 4000,
+  "envelope": {
+    "weights": "15.26 GiB",
+    "kv_room": "6.82 GiB",
+    "kv_tokens": 49697,
+    "tpot_floor_ms": 20.31,
+    "ridge_flop_per_byte": 79
+  },
+  "trace_stats": [
+    {
+      "trace": "mooncake-conversation",
+      "requests": 4000,
+      "duration_s": 1302.0,
+      "qps": 3.07,
+      "input_mean": 13312.3,
+      "input_p50": 7884,
+      "input_p99": 94407,
+      "output_mean": 347.1,
+      "output_p50": 358,
+      "output_p99": 1157,
+      "blocks": 105904,
+      "unique_blocks": 71424,
+      "block_reuse_frac": 0.3256
+    },
+    {
+      "trace": "mooncake-toolagent",
+      "requests": 4000,
+      "duration_s": 669.0,
+      "qps": 5.98,
+      "input_mean": 9364.1,
+      "input_p50": 6367,
+      "input_p99": 76623,
+      "output_mean": 184.2,
+      "output_p50": 30,
+      "output_p99": 928,
+      "blocks": 75443,
+      "unique_blocks": 38195,
+      "block_reuse_frac": 0.4937
+    },
+    {
+      "trace": "synthetic-agents(n=16,turns=24)",
+      "requests": 384,
+      "duration_s": 197.5,
+      "qps": 1.94,
+      "input_mean": 9472.0,
+      "input_p50": 9728,
+      "input_p99": 15360,
+      "output_mean": 128.0,
+      "output_p50": 128,
+      "output_p99": 128,
+      "blocks": 7104,
+      "unique_blocks": 390,
+      "block_reuse_frac": 0.9451
+    }
+  ],
+  "knee": {
+    "mooncake-conversation": {
+      "infinite_hit_rate": 0.3381,
+      "knee_blocks": 32768,
+      "knee_gib": 2304.0,
+      "knee_hit_rate": 0.3224
+    },
+    "mooncake-toolagent": {
+      "infinite_hit_rate": 0.5208,
+      "knee_blocks": 16384,
+      "knee_gib": 1152.0,
+      "knee_hit_rate": 0.502
+    },
+    "synthetic-agents": {
+      "infinite_hit_rate": 0.9451,
+      "knee_blocks": 512,
+      "knee_gib": 36.0,
+      "knee_hit_rate": 0.9451
+    }
+  },
+  "policy_gain": {
+    "mooncake-conversation": {
+      "capacity_blocks": 4,
+      "delta_pp": 2.96,
+      "lru": 0.0096,
+      "reuse_value": 0.0392
+    },
+    "mooncake-toolagent": {
+      "capacity_blocks": 8,
+      "delta_pp": 7.3,
+      "lru": 0.0135,
+      "reuse_value": 0.0865
+    },
+    "synthetic-agents": {
+      "capacity_blocks": 8,
+      "delta_pp": 29.65,
+      "lru": 0.027,
+      "reuse_value": 0.3235
+    }
+  },
+  "demand_gib": {
+    "mooncake-conversation": {
+      "p50_gib": 44.66,
+      "p99_gib": 90.21,
+      "max_gib": 108.66
+    },
+    "mooncake-toolagent": {
+      "p50_gib": 47.37,
+      "p99_gib": 90.68,
+      "max_gib": 117.91
+    },
+    "synthetic-agents": {
+      "p50_gib": 5.29,
+      "p99_gib": 10.88,
+      "max_gib": 11.67
+    }
+  },
+  "breakeven_tokens": {
+    "dram-pcie4": 1,
+    "cxl-pool": 1,
+    "nvme": 6
+  },
+  "tpot_points": [
+    {
+      "case": "llama-3.2-1b @8k",
+      "bytes_per_step": 2748435456.0,
+      "tpot_ms": 3.41
+    },
+    {
+      "case": "qwen3-1.7b @8k",
+      "bytes_per_step": 4379524096.0,
+      "tpot_ms": 5.43
+    },
+    {
+      "case": "qwen3-4b @8k",
+      "bytes_per_step": 9247959552.0,
+      "tpot_ms": 11.47
+    },
+    {
+      "case": "qwen3-8b @8k",
+      "bytes_per_step": 17587959552.0,
+      "tpot_ms": 21.81
+    }
+  ],
+  "slo": {
+    "no prefix cache": {
+      "requests": 4000,
+      "ttft_slo_ms": 2000.0,
+      "tpot_slo_ms": 50.0,
+      "ttft_ok": 0.2893,
+      "tpot_ok": 1.0,
+      "attainment": 0.2893,
+      "hit_rate": 0.0,
+      "tiered_hit_rate": 0.0,
+      "ttft_p50_ms": 5119.0
+    },
+    "GPU only (97 blocks)": {
+      "requests": 4000,
+      "ttft_slo_ms": 2000.0,
+      "tpot_slo_ms": 50.0,
+      "ttft_ok": 0.3085,
+      "tpot_ok": 1.0,
+      "attainment": 0.3085,
+      "hit_rate": 0.0376,
+      "tiered_hit_rate": 0.0376,
+      "ttft_p50_ms": 4739.4
+    },
+    "GPU + host DRAM": {
+      "requests": 4000,
+      "ttft_slo_ms": 2000.0,
+      "tpot_slo_ms": 50.0,
+      "ttft_ok": 0.3108,
+      "tpot_ok": 1.0,
+      "attainment": 0.3108,
+      "hit_rate": 0.0376,
+      "tiered_hit_rate": 0.0414,
+      "ttft_p50_ms": 4739.4
+    },
+    "GPU + CXL pool": {
+      "requests": 4000,
+      "ttft_slo_ms": 2000.0,
+      "tpot_slo_ms": 50.0,
+      "ttft_ok": 0.3815,
+      "tpot_ok": 1.0,
+      "attainment": 0.3815,
+      "hit_rate": 0.0376,
+      "tiered_hit_rate": 0.1469,
+      "ttft_p50_ms": 3633.8
+    }
+  },
+  "slo_grid": {
+    "bandwidth": [
+      "PCIe4 25 GB/s",
+      "CXL 64 GB/s",
+      "HBM4 10 TB/s"
+    ],
+    "capacity_mult": [
+      1,
+      4,
+      16,
+      64
+    ],
+    "attainment": [
+      [
+        0.3088,
+        0.3088,
+        0.3088
+      ],
+      [
+        0.3095,
+        0.3095,
+        0.3095
+      ],
+      [
+        0.316,
+        0.316,
+        0.316
+      ],
+      [
+        0.3815,
+        0.3815,
+        0.382
+      ]
+    ]
+  }
+}

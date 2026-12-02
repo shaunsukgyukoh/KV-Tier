@@ -1,0 +1,147 @@
+"""Figures. One function per figure, each takes result rows and writes a PNG."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+
+from .kvcalc import GiB  # noqa: E402
+
+INK = "#1b1b1b"
+SERIES = ["#2f6f8f", "#c0603a", "#6a8d3b", "#8a6aa0", "#a08a3b"]
+
+
+def _style(ax, title, xlabel, ylabel):
+    ax.set_title(title, color=INK, fontsize=11, loc="left", pad=10)
+    ax.set_xlabel(xlabel, fontsize=9)
+    ax.set_ylabel(ylabel, fontsize=9)
+    ax.grid(alpha=0.25, linewidth=0.6)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    ax.tick_params(labelsize=8)
+
+
+def _save(fig, out: Path) -> Path:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.tight_layout()
+    fig.savefig(out, dpi=160)
+    plt.close(fig)
+    return out
+
+
+def fig_capacity_vs_hitrate(rows: list[dict], bytes_per_block: float, out: Path,
+                            title: str = "KV capacity vs prefix hit rate") -> Path:
+    """The headline figure: where the knee is, and whether policy moves it."""
+    fig, ax = plt.subplots(figsize=(6.2, 3.6))
+    pols = [p for p in dict.fromkeys(r["policy"] for r in rows) if p != "infinite"]
+    for i, pol in enumerate(pols):
+        pts = sorted((r["capacity_blocks"] * bytes_per_block / GiB, r["hit_rate"])
+                     for r in rows if r["policy"] == pol and r["capacity_blocks"] > 0)
+        ax.plot([x for x, _ in pts], [y * 100 for _, y in pts], marker="o", ms=3.5,
+                lw=1.6, color=SERIES[i % len(SERIES)], label=pol)
+    inf = next((r for r in rows if r["policy"] == "infinite"), None)
+    if inf:
+        ax.axhline(inf["hit_rate"] * 100, ls="--", lw=1.1, color=INK,
+                   label=f"infinite cache ({inf['hit_rate'] * 100:.1f}%)")
+    ax.set_xscale("log")
+    _style(ax, title, "GPU KV capacity (GiB, log)", "prefix hit rate (%)")
+    ax.legend(frameon=False, fontsize=8)
+    return _save(fig, out)
+
+
+def fig_demand_timeline(samples: list[tuple[float, float]], out: Path,
+                        hlines=((24, "RTX 3090 Ti"), (80, "H100 80GB")),
+                        title: str = "Concurrent KV demand over time") -> Path:
+    fig, ax = plt.subplots(figsize=(6.2, 3.4))
+    ax.plot([t for t, _ in samples], [b / GiB for _, b in samples], lw=1.4,
+            color=SERIES[0])
+    for i, (gb, label) in enumerate(hlines):
+        ax.axhline(gb, ls="--", lw=1.0, color=SERIES[(i + 1) % len(SERIES)])
+        ax.text(0.99, gb, f" {label} ", transform=ax.get_yaxis_transform(),
+                ha="right", va="bottom", fontsize=7.5, color=INK)
+    _style(ax, title, "time (s)", "KV resident (GiB)")
+    return _save(fig, out)
+
+
+def fig_tier_breakeven(curve: list[tuple[int, float, dict[str, float]]], out: Path,
+                       title: str = "Recompute vs restore") -> Path:
+    """curve: (tokens, recompute_ms, {tier: restore_ms})."""
+    fig, ax = plt.subplots(figsize=(6.2, 3.6))
+    xs = [t for t, _, _ in curve]
+    ax.plot(xs, [r for _, r, _ in curve], lw=1.8, color=INK, label="recompute (prefill)")
+    for i, tier in enumerate(curve[0][2]):
+        ax.plot(xs, [d[tier] for _, _, d in curve], lw=1.5,
+                color=SERIES[i % len(SERIES)], label=f"restore from {tier}")
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    _style(ax, title, "reusable prefix length (tokens, log)", "time (ms, log)")
+    ax.legend(frameon=False, fontsize=8)
+    return _save(fig, out)
+
+
+def fig_ttft_cdf(series: dict[str, list[float]], out: Path, slo_ms: float | None = None,
+                 title: str = "Predicted TTFT distribution") -> Path:
+    fig, ax = plt.subplots(figsize=(6.2, 3.6))
+    for i, (label, vals) in enumerate(series.items()):
+        s = sorted(vals)
+        ax.plot(s, [(j + 1) / len(s) * 100 for j in range(len(s))], lw=1.6,
+                color=SERIES[i % len(SERIES)], label=label)
+    if slo_ms:
+        ax.axvline(slo_ms, ls="--", lw=1.1, color=INK)
+        ax.text(slo_ms, 5, f" SLO {slo_ms:.0f} ms", fontsize=7.5, color=INK)
+    ax.set_xscale("log")
+    _style(ax, title, "TTFT (ms, log)", "requests within (%)")
+    ax.legend(frameon=False, fontsize=8)
+    return _save(fig, out)
+
+
+def fig_tpot_bandwidth(points: list[tuple[str, float, float]], out: Path,
+                       title: str = "Decode is bandwidth bound") -> Path:
+    """points: (label, bytes read per step, predicted TPOT ms)."""
+    fig, ax = plt.subplots(figsize=(6.2, 3.4))
+    for i, (label, nbytes, tpot) in enumerate(points):
+        ax.scatter(nbytes / GiB, tpot, s=34, color=SERIES[i % len(SERIES)], zorder=3)
+        ax.annotate(label, (nbytes / GiB, tpot), textcoords="offset points",
+                    xytext=(6, 3), fontsize=7.5, color=INK)
+    _style(ax, title, "bytes read per decode step (GiB)", "TPOT (ms)")
+    return _save(fig, out)
+
+
+def fig_slo_heatmap(grid: list[list[float]], xlabels: list[str], ylabels: list[str],
+                    out: Path, title: str = "SLO attainment: tier bandwidth x capacity") -> Path:
+    fig, ax = plt.subplots(figsize=(6.2, 3.6))
+    im = ax.imshow(grid, cmap="BuPu", vmin=0, vmax=1, aspect="auto", origin="lower")
+    ax.set_xticks(range(len(xlabels)), xlabels, fontsize=8)
+    ax.set_yticks(range(len(ylabels)), ylabels, fontsize=8)
+    for y, row in enumerate(grid):
+        for x, v in enumerate(row):
+            ax.text(x, y, f"{v * 100:.0f}", ha="center", va="center", fontsize=7.5,
+                    color=INK if v < 0.6 else "white")
+    _style(ax, title + "  (model-predicted)", "second-tier bandwidth", "second-tier capacity")
+    fig.colorbar(im, ax=ax, shrink=0.85, label="attainment")
+    return _save(fig, out)
+
+
+def demo() -> None:
+    import tempfile
+    d = Path(tempfile.mkdtemp())
+    rows = [{"policy": "infinite", "capacity_blocks": -1, "hit_rate": 0.9},
+            {"policy": "lru", "capacity_blocks": 8, "hit_rate": 0.2},
+            {"policy": "lru", "capacity_blocks": 64, "hit_rate": 0.7}]
+    assert fig_capacity_vs_hitrate(rows, 72 * 1024**2, d / "a.png").exists()
+    assert fig_demand_timeline([(0, 0), (1, 5e9)], d / "b.png").exists()
+    assert fig_tier_breakeven([(512, 60, {"dram": 5}), (8192, 900, {"dram": 50})],
+                              d / "c.png").exists()
+    assert fig_ttft_cdf({"on": [10, 20, 30], "off": [100, 200]}, d / "d.png", 150).exists()
+    assert fig_tpot_bandwidth([("8B", 16e9, 16.0)], d / "e.png").exists()
+    assert fig_slo_heatmap([[0.1, 0.5], [0.6, 0.95]], ["25", "64"], ["8", "64"],
+                           d / "f.png").exists()
+    print("plots demo OK ->", d)
+
+
+if __name__ == "__main__":
+    demo()

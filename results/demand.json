@@ -1,0 +1,17 @@
+{
+  "mooncake-conversation": {
+    "p50_gib": 44.66,
+    "p99_gib": 90.21,
+    "max_gib": 108.66
+  },
+  "mooncake-toolagent": {
+    "p50_gib": 47.37,
+    "p99_gib": 90.68,
+    "max_gib": 117.91
+  },
+  "synthetic-agents": {
+    "p50_gib": 5.29,
+    "p99_gib": 10.88,
+    "max_gib": 11.67
+  }
+}
