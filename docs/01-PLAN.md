@@ -68,21 +68,31 @@ eviction rank = clamp(min(prefix_depth, 15) - min(freq-1, 3), 0, 15)
 | 목표 | 용량-hit rate 곡선의 무릎점, 정책 간 차이, 계층 추가 효과를 각각 하나의 수치 문장으로 제시 |
 | 도전 | 3090 Ti 실측으로 `flops_eff`·`bw_eff` 보정, 예측 오차 명시 |
 
-## 7. 측정된 결과 (요약, 2026-12-02 실행)
+## 7. 측정된 결과 (요약, 2026-12-02 실행 / 3090 Ti 실측 보정 후)
+
+### 7.0 하드웨어 실측으로 확인된 것
+
+- **KV 바이트/토큰 147,456 B와 가중치 15.26 GiB가 실측과 오차 0으로 일치** (Qwen3-8B `past_key_values` 직접 측정)
+- device read 대역폭 **937 GB/s**(스펙의 93%), dense FP16 GEMM **80.6 TFLOPS**(스펙의 99%)
+- 이 보드의 host→device 링크는 **PCIe 3.0 x16, 11.5 GB/s** — 가정했던 25 GB/s의 절반 이하
+- 전송 크기별 달성 대역폭: 64 KiB **16%**, 512 KiB 77%, 2 MiB 92%, 16 MiB 100% → 작은 블록은 손해
+- 실제 TPOT 113 ms vs 바이트 하한 17.4 ms → 차이 95.7 ms는 **런타임 비용**이지 GPU 한계가 아니다 (D-11)
+
 
 - Mooncake conversation: 요청 4,000건, 입력 p50 7,884토큰, 블록 재사용 33.8%(무한 캐시 상한)
 - Mooncake toolagent: 재사용 52.1% — 에이전트 워크로드가 더 캐시 친화적
 - 무릎점(무한 캐시의 90% 도달): conversation **2,304 GiB**, toolagent **1,152 GiB** → 단일 GPU로는 도달 불가
 - 단일 3090 Ti(97블록 = 6.82 GiB)의 실제 GPU hit rate: **3.76%**
-- 2차 계층 64배 추가 시 계층 합산 hit rate **14.7%**, SLO 충족률 **30.9% → 38.2% (+7.3pp)**
-- 복원 vs 재계산 break-even: DRAM/CXL **1토큰**, NVMe **6토큰** → 한 블록만 재사용돼도 복원이 이득
+- 2차 계층 64배 추가 시 계층 합산 hit rate **14.7%**, SLO 충족률 **42.3% → 49.3% (+7.0pp)**
+  (8배만 붙이면 +0.2pp — 효과는 대역폭이 아니라 **용량**에서 나온다)
+- 복원 vs 재계산 break-even: DRAM **1토큰**, CXL 2, NVMe 11 → 한 블록만 재사용돼도 복원이 이득
 - 용량이 부족할 때 reuse-value가 LRU 대비 toolagent **+7.3pp**, 멀티에이전트 **+29.7pp**
 
 ## 8. 위험과 대응
 
 | 위험 | 영향 | 대응 |
 |---|---|---|
-| Python 3.14에 vLLM 미지원 | 실측 경로 차단 | 분석/시뮬레이션은 stdlib+numpy로 GPU 독립 설계, vLLM은 별도 3.12 venv (운영가이드 §3) |
+| Python 3.14에 vLLM 미지원 | 실측 경로 차단 | 분석/시뮬레이션은 GPU 독립 설계. 보정은 Python 3.11 venv + torch cu128로 **수행 완료**, vLLM 서빙 실측만 WSL2 대기 (운영가이드 §3) |
 | 소비자 GPU는 HBM/CXL이 아님 | 외삽 신뢰도 | 절대값 대신 곡선 형태·비율을 주장, 외삽은 전부 `model-predicted` 표기 |
 | trace 길이가 단일 GPU에 과대 | 실측 불가 | `Trace.scaled()`로 길이만 축소하고 hash 구조 보존, 축소 비율 명시 |
 | trace 라이선스 불확실 | 재배포 위험 | `data/`는 git 제외, 다운로드 스크립트만 커밋 |

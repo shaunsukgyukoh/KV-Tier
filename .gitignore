@@ -11,3 +11,6 @@ __pycache__/
 
 # local Claude Code settings
 .claude/
+
+# hardware measurement venv
+.venv-hw/

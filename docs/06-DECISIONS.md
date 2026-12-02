@@ -62,6 +62,28 @@
 - **근거**: 용량 2배 효과는 산수로 확정적(`kv_tokens_for(..., "fp8")`)이다. 커널 지원 여부는 장비 문제이므로
   실측이 되는 경우에만 덧붙인다.
 
+## D-10. 실측은 vLLM보다 먼저 torch 마이크로벤치 + HF 모델로 한다
+
+- **맥락**: vLLM은 Windows 네이티브를 지원하지 않고(WSL2 필요), 이 호스트는 C: 여유가 2 GB다.
+  반면 보정에 필요한 양(`bw_eff`, `flops_eff`, 링크 대역폭)은 서빙 스택 없이도 잴 수 있다.
+- **대안**: WSL2를 D:로 이전하고 vLLM부터 설치.
+- **근거**: `kvtier/hwbench.py`로 (1) device read 대역폭, (2) dense FP16 GEMM, (3) pinned H2D 대역폭과
+  전송 크기별 고정비용, (4) 실제 모델의 prefill/decode, (5) `past_key_values`의 **실제 바이트 수**를
+  측정하면 모델의 모든 가정값이 측정값으로 바뀐다. 특히 (5)는 이 프로젝트의 핵심 공식을 직접 검증한다.
+  vLLM이 추가로 주는 것은 prefix caching·offload의 **엔진 동작** 검증인데, 그건 시뮬레이터가 담당하는 부분과
+  겹치고 설치 비용이 크다.
+- **되돌리는 조건**: C: 여유 확보 또는 WSL vhdx를 D:로 이전한 뒤 O-02b 수행.
+
+## D-11. 디코드 측정값을 "대역폭 효율"로 역산하지 않는다
+
+- **맥락**: Qwen3-1.7B 실측 TPOT이 바이트 하한의 약 14배였다(61 ms vs 4.3 ms). 이 비율을 그대로
+  `bw_eff`로 쓰면 0.05가 되어, 모든 예측이 GPU 탓으로 20배 느려진다.
+- **근거**: 그 차이는 대역폭이 아니라 **런타임 비용**이다. HF eager는 CUDA 그래프가 없고 레이어마다
+  파이썬에서 커널을 띄운다. 그래서 `bw_eff`는 마이크로벤치(실측 937 GB/s → 0.93)에서 가져오고,
+  런타임 비용은 `Calibration.decode_overhead_ms`로 분리해 **기본값 0으로 두되 측정값을 기록**한다.
+  prefill은 반대로 모델 피팅값을 쓴다 — 실제 forward가 포함하는 부대 비용이 의미 있는 크기이기 때문.
+- **되돌리는 조건**: vLLM 실측 TPOT을 얻으면 그 런타임의 `decode_overhead_ms`를 채워 함께 보고한다.
+
 ## D-09. 문서는 한국어, 코드와 주석은 영어
 
 - **근거**: 독자는 한국 기업 면접관이고, 코드는 공개 저장소에서 제3자가 읽는다. 둘을 섞으면 둘 다 나빠진다.
@@ -73,8 +95,11 @@
 | ID | 이슈 | 영향 | 현재 처리 | 다음 행동 |
 |---|---|---|---|---|
 | O-01 | Mooncake / Azure 2024 trace 라이선스 미확인 | 재배포 불가 | `data/` git 제외, URL만 커밋 | 저장소 LICENSE 확인 후 `01-PLAN.md`에 명시 |
-| O-02 | 하드웨어 실측 미수행 (H1~H6) | `flops_eff=0.35`, `bw_eff=0.80`이 가정값 | 전 그림에 model-predicted 표기 | vLLM venv 구성 후 보정, 예측 오차표 추가 |
+| ~~O-02~~ | ~~GPU 보정 미수행~~ | — | **완료 2026-12-02**: `results/calibration.json`, 오차표, `figures/calibration.png` | — |
+| O-02b | vLLM 서빙 실측(H2~H4) 미수행 | prefix caching·offload의 엔진 동작 미검증 | 시뮬레이터 + 보정된 해석 모델로 대체, 한계 명시 | C: 여유 확보 또는 WSL vhdx를 D:로 이전 후 수행 |
 | O-03 | Ampere FP8 KV 지원 불확실 | 용량 2배 실측 불가 | 분석식만 사용 | 3090 Ti에서 `--kv-cache-dtype fp8` 실행 결과 기록 |
+| O-08 | HF eager 디코드 오버헤드 95.7 ms/token | TPOT 절대값을 서빙 스택 수치로 읽으면 안 됨 | `decode_overhead_ms`로 분리, 기본 미적용 | vLLM 실측으로 해당 런타임의 오버헤드 측정 |
+| O-09 | 8B 실측 시 4K prefill이 24 GB를 꽉 채워 극단적으로 느려짐 | 긴 prefill 측정 불가 | `--prefill-max 1024`로 제한해 측정 | `--max-model-len` 축소 또는 더 큰 카드 |
 | O-04 | Mooncake 입력 길이가 단일 GPU에 과대 (p50 7.9K) | TTFT SLO 2초 기준 충족률이 전 시나리오에서 낮음 | `Trace.scaled()` 제공, bench는 `--scale 0.25` | 축소 비율별 민감도를 부록으로 |
 | O-05 | T4 보조 실험 미수행 | 대역폭 민감도 실측 근거 1점뿐 | GPU 사양표에 `flash_attention=False` 명시 | Colab/Kaggle T4에서 1.7B 모델로 TPOT만 측정 |
 | O-06 | Notion 자동 반영 불가 (MCP 커넥터 없음) | 수동 작업 | `docs/NOTION.md`를 붙여넣기 전용으로 생성 | Notion 커넥터 연결 시 자동화 |

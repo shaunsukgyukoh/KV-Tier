@@ -77,7 +77,9 @@ class GPUSpec:
 
 GPUS = {
     # 3090 Ti: 384-bit * 21 Gbps = 1008 GB/s. 80 TFLOPS is FP16 w/ FP32 accumulate.
-    "rtx3090ti": GPUSpec("RTX 3090 Ti", 24 * GiB, 1008e9, 80e12, 25e9, 10.0, True),
+    # link_bw is measured on the test host (pinned H2D, PCIe 3.0 x16), not the spec
+    # number: nvidia-smi reports pcie.link.gen.max = 3 on this board/slot.
+    "rtx3090ti": GPUSpec("RTX 3090 Ti", 24 * GiB, 1008e9, 80e12, 11.7e9, 10.0, True),
     # T4 (SM75): no FlashAttention in vLLM -> Triton fallback, no bf16, no FP8 KV.
     "t4": GPUSpec("Tesla T4", 16 * GiB, 320e9, 65e12, 11e9, 15.0, False),
     "h100": GPUSpec("H100 SXM", 80 * GiB, 3350e9, 990e12, 60e9, 5.0, True),

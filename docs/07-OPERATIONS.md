@@ -26,16 +26,55 @@ python mocktest/run_mocktest.py                  # 릴리스 게이트
 
 산출물 위치: `results/*.json`, `results/EVAL.md`, `figures/*.png`, `figures/demo/*.png`.
 
-## 3. 하드웨어 실측 환경 (vLLM)
+## 3. 하드웨어 실측 환경
 
-로컬 Python 3.14에는 vLLM 휠이 없다. **별도 3.12 venv**를 만든다.
+### 3.1 GPU 보정 (Windows 네이티브, 실행 완료)
+
+분석용 인터프리터(Python 3.14)에는 CUDA 빌드가 없으므로 **측정 전용 venv를 Python 3.11로** 만든다.
+C: 여유가 작으면 캐시를 전부 D:로 돌린다(이 프로젝트의 실제 환경).
 
 ```powershell
-py -3.12 -m venv .venv-vllm
-.\.venv-vllm\Scripts\Activate.ps1
-nvidia-smi                      # CUDA 13 지원 드라이버인지 먼저 확인 (610.88 = OK)
-pip install vllm                # 0.33+ 휠은 CUDA 13 전용. 드라이버가 낮으면 0.32.x 고정
-pip install requests
+py -3.11 -m venv .venv-hw
+$env:PIP_CACHE_DIR="D:\pipcache"; $env:TMPDIR="D:\tmp"; $env:HF_HOME="D:\hf"
+.\.venv-hw\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cu128
+.\.venv-hw\Scripts\python.exe -m pip install numpy matplotlib transformers accelerate
+.\.venv-hw\Scripts\python.exe -c "import torch; print(torch.cuda.get_device_name(0))"
+```
+
+측정 실행:
+
+```powershell
+$env:HF_HOME="D:\hf"; $env:DISABLE_KERNEL_MAPPING="1"   # transformers v5가 triton 커널을 받지 않게
+.\.venv-hw\Scripts\python.exe -m kvtier.cli calibrate                              # 마이크로벤치만
+.\.venv-hw\Scripts\python.exe -m kvtier.cli calibrate --model qwen3-8b --hf Qwen/Qwen3-8B
+python -m kvtier.cli eval --calibrated                                            # 측정값으로 전체 재생성
+```
+
+`calibrate`가 재는 것과, 그 값이 모델의 어디로 들어가는지:
+
+| 측정 | 모델 반영 위치 | 비고 |
+|---|---|---|
+| device read 대역폭 | `Calibration.bw_eff` | TPOT 바이트 하한 |
+| dense FP16 GEMM | 상한 확인용 | prefill 상한 |
+| 실제 prefill 시간 | `Calibration.flops_eff` (모델 피팅) | 어텐션·레이어노름·런치 비용 포함 |
+| pinned H2D 대역폭 / 고정비용 | `TIERS["dram-pcie4"]` | KV 복원 경로 |
+| `past_key_values` 실제 바이트 | `kvcalc` 검증 | 예측과 일치해야 함 |
+| HF eager 디코드 오버헤드 | `Calibration.decode_overhead_ms` (기본 미적용) | GPU 한계가 아니라 런타임 비용 |
+
+> **주의**: 디코드 TPOT을 "대역폭 효율"로 역산하면 안 된다. HF eager는 CUDA 그래프가 없어
+> 레이어마다 파이썬 디스패치가 들어가고, 그 비용이 바이트 하한보다 훨씬 크다. 그래서 `bw_eff`는
+> 마이크로벤치에서, 런타임 비용은 `decode_overhead_ms`로 **따로** 잡는다.
+
+### 3.2 vLLM 서빙 실측 (WSL2 필요, 미수행)
+
+vLLM은 Windows 네이티브를 지원하지 않는다. WSL2 Ubuntu에서 돌려야 하고, 배포판·휠·모델까지
+약 30 GB가 필요하다. 이 호스트는 C: 여유가 2 GB여서 아직 수행하지 못했다(오픈 이슈 O-02b).
+
+```bash
+# WSL2 Ubuntu (vhdx를 D:로 옮긴 뒤)
+python3.12 -m venv ~/vllm && source ~/vllm/bin/activate
+pip install vllm            # 0.33+ 휠은 CUDA 13 전용. 드라이버가 낮으면 0.32.x 고정
+export HF_HOME=/mnt/d/hf
 ```
 
 서버 기동 — **KV 용량을 명시 고정**하는 것이 이 실험의 핵심이다.

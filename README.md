@@ -1,32 +1,63 @@
 # KV-Tier
 
 **실제 서비스 trace로 LLM KV 캐시의 용량·재사용·메모리 계층 민감도를 정량화한다.**
-GPU 없이 13초면 전부 재현된다.
+시뮬레이션은 GPU 없이 13초, 시간 모델은 RTX 3090 Ti 실측으로 보정했다.
 
 > Trace-driven characterization of KV cache capacity, reuse, and memory-tier sensitivity for LLM serving.
 > Qwen3-8B / RTX 3090 Ti / Mooncake FAST'25 traces.
 
 ```powershell
 pip install -r requirements.txt
-python -m kvtier.cli eval          # 전체 평가 (13초, GPU 불필요) → results/ + figures/
-python demo/run_demo.py --fast     # 면접관용 1분 데모
+python -m kvtier.cli eval --calibrated   # 전체 평가 (13초, GPU 불필요) → results/ + figures/
+python demo/run_demo.py --fast           # 면접관용 1분 데모
 ```
 
 ## 3분 요약
 
-| 질문 | 측정값 |
+| 질문 | 값 |
 |---|---|
-| 토큰 하나의 KV는? | Qwen3-8B bf16 **144 KiB** (512토큰 블록 = 72 MiB) |
-| 24 GB 카드가 담을 수 있는 KV는? | 가중치 15.26 GiB를 뺀 **6.82 GiB = 49,697 토큰 = 97 블록** |
+| 토큰 하나의 KV는? | Qwen3-8B bf16 **144 KiB** (512토큰 블록 = 72 MiB) — **실측으로 검증됨** |
+| 24 GB 카드가 담을 수 있는 KV는? | 가중치 15.26 GiB(실측 일치)를 뺀 **6.82 GiB = 49,697 토큰 = 97 블록** |
 | 실제 트래픽의 재사용 가능 prefix는? | 대화형 **33.8%**, 에이전트형 **52.1%** (무한 캐시 상한) |
 | 그걸 다 담으려면? | 무릎점(상한의 90%) **1.1 ~ 2.3 TiB** → 단일 GPU로 도달 불가 |
 | 단일 GPU의 실제 hit rate는? | **3.76%** (97블록) |
-| 2차 계층을 64배 붙이면? | 계층 합산 hit **14.7%**, SLO 충족률 **30.9% → 38.2%** |
-| 복원 vs 재계산 손익분기? | DRAM·CXL **1토큰**, NVMe **6토큰** → 블록 하나만 재사용돼도 복원이 이득 |
+| 2차 계층을 64배 붙이면? | 계층 합산 hit **14.7%**, SLO 충족률 **42.3% → 49.3%** |
+| 복원 vs 재계산 손익분기? | DRAM **1토큰**, CXL 2, NVMe 11 → 블록 하나만 재사용돼도 복원이 이득 |
 | 용량이 부족할 때 정책이 주는 차이? | reuse-value가 LRU 대비 **+7.3pp**(toolagent), **+29.7pp**(멀티에이전트) |
 
 결론 한 줄: **용량이 hit rate를 정하고, hit rate가 TTFT를 정하며, 대역폭은 TPOT 하한을 정한다.
 단일 노드에서 묶이는 쪽은 대역폭이 아니라 용량이다.**
+
+## 하드웨어 실측 (RTX 3090 Ti, 2026-12-02)
+
+`python -m kvtier.cli calibrate --model qwen3-8b --hf Qwen/Qwen3-8B` 한 번으로 가정값이 측정값으로 바뀐다.
+
+| 항목 | 가정값 | 실측값 | 메모 |
+|---|---|---|---|
+| device read 대역폭 | 806 GB/s | **937 GB/s** | `bw_eff` 0.80 → **0.93** |
+| dense FP16 GEMM | 80 TFLOPS(스펙) | **80.6 TFLOPS** | 스펙의 99%+ |
+| prefill 효율 `flops_eff` | 0.35 | **0.616** | Qwen3-8B 실제 forward 피팅 |
+| host→device 링크 | 25 GB/s (PCIe 4.0 가정) | **11.5 GB/s** | 이 보드는 **PCIe 3.0 x16** |
+| 전송 고정비용 | 0.3 ms/call | **0.033 ms/call** | |
+| **KV 바이트/토큰** | 147,456 | **147,456** | `past_key_values` 실측 — **오차 0** |
+| **가중치 바이트** | 15.26 GiB | **15.26 GiB** | 오차 0 |
+| TPOT 바이트 하한 | 20.3 ms | **17.4 ms** | 보정 후 |
+| 실제 TPOT (HF eager) | — | **113 ms** | 런타임 오버헤드 **95.7 ms/token** |
+
+두 가지가 중요하다.
+
+1. **이 프로젝트의 핵심 공식이 실측으로 검증됐다.** KV 바이트/토큰과 가중치 바이트가 오차 0으로 일치한다.
+2. **디코드 실측을 "대역폭 효율"로 역산하면 안 된다.** 측정 TPOT은 바이트 하한의 6.5배인데, 그 차이는
+   대역폭이 아니라 런타임 비용(HF eager는 CUDA 그래프 없이 레이어마다 파이썬 디스패치)이다. 그래서
+   `bw_eff`는 마이크로벤치에서, 런타임 비용은 `decode_overhead_ms`로 분리해 기록한다
+   ([D-11](docs/06-DECISIONS.md)).
+
+![실측 대 모델](figures/calibration.png)
+
+전송 크기가 작으면 링크 대역폭을 못 쓴다는 것도 실측됐다. **64 KiB 전송은 피크의 16%**, 2 MiB에서 92%,
+16 MiB에서 100%. vLLM이 KV 전송 단위를 0.5~2 MB로 키운 이유가 이 곡선이다.
+
+![전송 크기별 복원 대역폭](figures/link_chunks.png)
 
 ![용량 대 prefix hit rate](figures/capacity_hitrate_mooncake-toolagent.png)
 
@@ -64,17 +95,20 @@ python -m kvtier.cli stats mooncake-toolagent            # 길이 분포 / 재�
 python -m kvtier.cli sweep --trace mooncake-conversation # 용량 sweep + 그림
 python -m kvtier.cli demand --trace mooncake-toolagent   # 동시 KV 수요
 python -m kvtier.cli tier                                # 복원 vs 재계산 손익분기
-python -m kvtier.cli eval                                # 전체 평가
-python -m kvtier.cli bench --trace mooncake-toolagent --scale 0.25   # vLLM 실측 (GPU 필요)
+python -m kvtier.cli eval --calibrated                   # 전체 평가 (실측 보정값 사용)
+python -m kvtier.cli calibrate --hf Qwen/Qwen3-8B        # GPU 실측 → 보정 (CUDA 필요)
+python -m kvtier.cli bench --trace mooncake-toolagent --scale 0.25   # vLLM 실측 (서버 필요)
 python mocktest/run_mocktest.py                          # 릴리스 게이트
 python tools/build_notebooks.py                          # 노트북 재생성
 ```
 
 ## 한계 (먼저 밝힌다)
 
-- 단일 소비자 GPU, GDDR6X(HBM 아님), PCIe(NVLink·CXL 아님)
-- 하드웨어 실측은 미수행. `tier.Calibration`의 `flops_eff=0.35`, `bw_eff=0.80`은 **가정값**이고,
-  시간 예측과 SLO 수치는 전부 `model-predicted`로 표기했다
+- 단일 소비자 GPU, GDDR6X(HBM 아님), PCIe 3.0(NVLink·CXL 아님)
+- **보정은 실측, 캐시 거동은 시뮬레이션이다.** `flops_eff`/`bw_eff`/링크 대역폭은 이 GPU에서 측정했지만
+  hit rate는 시뮬레이터 결과이므로, 거기서 나온 시간은 여전히 `model-predicted`로 표기한다
+- vLLM 서빙 실측(prefix caching on/off, KV offload sweep)은 **미수행**. Windows 네이티브 미지원이라
+  WSL2와 약 30 GB가 필요한데 이 호스트는 C: 여유가 2 GB다 (오픈 이슈 O-02b)
 - Mooncake trace 1시간 샘플, 요청 4,000건 기준. 절대값이 아니라 **곡선의 형태와 워크로드 간 비율**을 주장한다
 - HBM4·CXL 파라미터는 공개 사양 기반 가정이며 측정값이 아니다
 

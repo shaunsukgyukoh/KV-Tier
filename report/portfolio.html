@@ -128,8 +128,8 @@
          <div class="k">24 GB GPU 한 장의<br>실제 prefix hit rate</div></div>
     <div><div class="v">2.3<span style="font-size:9pt"> TiB</span></div>
          <div class="k">재사용을 다 담는<br>용량 무릎점</div></div>
-    <div><div class="v">+7.3<span style="font-size:9pt"> pp</span></div>
-         <div class="k">2차 계층 추가 시<br>SLO 충족률 개선</div></div>
+    <div><div class="v">0<span style="font-size:9pt"> % 오차</span></div>
+         <div class="k">KV 바이트/토큰<br>실측 검증 (3090 Ti)</div></div>
   </div>
 
   <h2><span class="num">01</span> 어떤 문제를 풀었나</h2>
@@ -170,8 +170,8 @@
     <tr><th style="width:17%">축</th><th style="width:47%">물리 제약</th><th>증상</th></tr>
     <tr><td><b>용량</b></td><td>토큰당 144 KiB, 24 GB에서 KV는 6.82 GiB</td>
         <td>재사용 가능한 prefix가 있어도 담을 곳이 없어 재계산</td></tr>
-    <tr><td><b>대역폭</b></td><td>디코드는 매 스텝 가중치+KV 전체를 읽음 (1,008 GB/s)</td>
-        <td>TPOT 하한 20.3 ms. 연산기를 더 넣어도 변화 없음</td></tr>
+    <tr><td><b>대역폭</b></td><td>디코드는 매 스텝 가중치+KV 전체를 읽음 (실측 937 GB/s)</td>
+        <td>TPOT 하한 17.4 ms. 연산기를 더 넣어도 변화 없음</td></tr>
     <tr><td><b>계층</b></td><td>DRAM·CXL·SSD는 용량은 크고 대역폭·지연은 다름</td>
         <td>어떤 KV를 어디에 둘지가 성능을 결정</td></tr>
   </table>
@@ -277,23 +277,24 @@
     <tr><th>구성</th><th class="n">GPU hit</th><th class="n">계층 합산 hit</th>
         <th class="n">TTFT p50</th><th class="n">SLO 충족률</th></tr>
     <tr><td>prefix 캐시 없음</td><td class="n">0 %</td><td class="n">0 %</td>
-        <td class="n">5,119 ms</td><td class="n">28.9 %</td></tr>
+        <td class="n">2,913 ms</td><td class="n">39.4 %</td></tr>
     <tr><td>GPU만 (97블록 = 6.82 GiB)</td><td class="n">3.76 %</td><td class="n">3.76 %</td>
-        <td class="n">4,739 ms</td><td class="n">30.9 %</td></tr>
+        <td class="n">2,697 ms</td><td class="n">42.3 %</td></tr>
     <tr><td>GPU + 호스트 DRAM (8배)</td><td class="n">3.76 %</td><td class="n">4.14 %</td>
-        <td class="n">4,739 ms</td><td class="n">31.1 %</td></tr>
+        <td class="n">2,697 ms</td><td class="n">42.5 %</td></tr>
     <tr class="hi"><td>GPU + CXL 급 풀 (64배)</td><td class="n">3.76 %</td><td class="n">14.69 %</td>
-        <td class="n">3,634 ms</td><td class="n">38.2 %</td></tr>
+        <td class="n">2,069 ms</td><td class="n">49.3 %</td></tr>
   </table>
 
-  <blockquote>8배 더 큰 2차 계층은 거의 효과가 없었고(+0.2pp), 64배는 뚜렷했습니다(+7.3pp).
+  <blockquote>8배 더 큰 2차 계층은 거의 효과가 없었고(+0.2pp), 64배는 뚜렷했습니다(+7.0pp).
   대역폭을 올린 효과가 아니라 <strong>담을 수 있는 양</strong>이 늘어난 효과입니다.</blockquote>
 
   <div class="withnote">
     <div>
       <p>복원과 재계산의 손익분기도 계산했습니다. 재계산은 어텐션 항 때문에 토큰 수의 <strong>제곱</strong>으로
-      늘고, 복원은 <strong>선형</strong>입니다. 8K 프리픽스 기준 재계산 5,499 ms 대 PCIe 복원 49 ms —
-      <strong>113배</strong>입니다. 손익분기는 DRAM·CXL이 1토큰, NVMe조차 6토큰입니다.</p>
+      늘고, 복원은 <strong>선형</strong>입니다. 실측 보정 후 8K 프리픽스 기준 재계산 3,127 ms 대
+      실측 PCIe 복원 111 ms — <strong>28배</strong>입니다. 손익분기는 DRAM 1토큰, CXL 2토큰,
+      NVMe조차 11토큰입니다.</p>
       <p>즉 <strong>블록 하나만 재사용돼도 복원이 항상 이득</strong>입니다. 그러므로 설계의 질문은
       "대역폭이 충분한가"가 아니라 <strong>"담을 자리가 있는가"</strong>가 됩니다.</p>
     </div>
@@ -311,27 +312,95 @@
 
 <!-- ========================= 4면 ========================= -->
 <section class="page-break">
-  <h2><span class="num">04</span> 그림으로 한 번 더</h2>
+  <h2><span class="num">04</span> 모델을 실제 하드웨어에 맞췄다</h2>
+
+  <p>여기까지는 "모델이 그렇다고 한다"입니다. 그래서 RTX 3090 Ti에서 직접 쟀습니다. 명령 하나
+  (<code>kvtier calibrate --hf Qwen/Qwen3-8B</code>)가 대역폭·GEMM·PCIe·실제 prefill/decode와
+  <strong>실제 KV 캐시 바이트 수</strong>를 측정하고, 가정값을 측정값으로 교체합니다.</p>
+
+  <table>
+    <tr><th style="width:30%">측정 항목</th><th class="n">가정값</th><th class="n">실측값</th><th>해석</th></tr>
+    <tr class="hi"><td><b>KV 바이트/토큰</b></td><td class="n">147,456</td><td class="n">147,456</td>
+        <td>이 프로젝트의 핵심 공식이 <b>오차 0</b>으로 맞았습니다</td></tr>
+    <tr class="hi"><td><b>가중치 바이트</b></td><td class="n">15.26 GiB</td><td class="n">15.26 GiB</td>
+        <td>오차 0</td></tr>
+    <tr><td>device read 대역폭</td><td class="n">806 GB/s</td><td class="n">937 GB/s</td>
+        <td>가정이 보수적이었습니다 (bw_eff 0.80 → 0.93)</td></tr>
+    <tr><td>dense FP16 GEMM</td><td class="n">80 TFLOPS</td><td class="n">80.6 TFLOPS</td>
+        <td>스펙의 99% — 연산 쪽은 스펙대로 나옵니다</td></tr>
+    <tr><td>prefill 효율</td><td class="n">0.35</td><td class="n">0.616</td>
+        <td>실제 forward는 가정보다 빨랐습니다 (약 3,000 tok/s)</td></tr>
+    <tr><td>host→device 링크</td><td class="n">25 GB/s</td><td class="n">11.5 GB/s</td>
+        <td><b>이 보드는 PCIe 3.0 x16</b>이었습니다. 복원 경로가 절반 이하</td></tr>
+    <tr><td>전송 고정비용</td><td class="n">0.3 ms</td><td class="n">0.033 ms</td>
+        <td>DMA 설정은 생각보다 쌉니다</td></tr>
+    <tr><td>디코드 TPOT</td><td class="n">20.3 ms</td><td class="n">113 ms</td>
+        <td>바이트 하한은 17.4 ms. 차이 95.7 ms는 <b>GPU가 아니라 런타임</b></td></tr>
+  </table>
+
+  <div class="withnote">
+    <div>
+      <h3>틀린 것을 틀린 대로 반영하기</h3>
+      <p>가장 중요한 판단은 마지막 줄에서 나왔습니다. 측정 TPOT이 바이트 하한의 6.5배였습니다.
+      이걸 "대역폭 효율 0.15"로 적으면 숫자는 맞아떨어지지만 <strong>원인을 GPU에 뒤집어씌우는
+      거짓말</strong>이 됩니다. 실제 원인은 HF eager 런타임이 CUDA 그래프 없이 레이어마다 파이썬에서
+      커널을 띄우는 비용입니다.</p>
+      <p>그래서 모델을 이렇게 고쳤습니다. <code>bw_eff</code>는 마이크로벤치(하드웨어 사실)에서 가져오고,
+      런타임 비용은 <code>decode_overhead_ms</code>라는 별도 항으로 분리해 <strong>기본값 0으로 두되
+      측정값을 기록</strong>합니다. prefill은 반대로 실제 forward 피팅값을 씁니다 — 거기 포함된 부대 비용은
+      어떤 런타임에서도 발생하기 때문입니다.</p>
+    </div>
+    <div class="note">
+      <b>수치를 손으로 맞추지 않기</b><br>
+      실측이 모델과 어긋났을 때 고친 것은 모델이지 숫자가 아닙니다. 보정 후 전체 결과를
+      <code>eval --calibrated</code>로 다시 생성했고, 그래서 3면의 TTFT·SLO 수치는 전부 측정 상수
+      위에서 계산된 값입니다.
+      <br><br>
+      단위 테스트가 이걸 강제합니다. 측정 파일이 있는데 보정 전 결과가 커밋돼 있으면 게이트가 실패합니다.
+    </div>
+  </div>
+
+  <figure>
+    <img src="../figures/link_chunks.png" alt="전송 크기별 복원 대역폭">
+    <figcaption><b>그림 2.</b> 전송 크기별 달성 대역폭(실측). <b>64 KiB 전송은 링크 피크의 16%</b>밖에
+      못 씁니다. 2 MiB에서 92%, 16 MiB에서 100%. vLLM이 KV 전송 단위를 0.5~2 MB로 키운 뒤 TTFT와
+      처리량이 크게 개선된 이유가 이 곡선입니다 — <b>KV 블록 크기는 재사용 입도만의 문제가 아니라
+      전송 효율의 문제</b>입니다.</figcaption>
+  </figure>
+
+  <figure>
+    <img src="../figures/calibration.png" alt="모델 대 실측">
+    <figcaption><b>그림 3.</b> 왼쪽: prefill은 보정 후 실측과 겹칩니다. 오른쪽: 디코드는 바이트 하한과
+      실측 사이에 런타임 오버헤드가 있습니다. 이 간극을 숨기지 않고 별도 항으로 남겼습니다.</figcaption>
+  </figure>
+
+  <div class="foot"><span>KV-Tier · 4 / 6</span><span>실측 보정</span></div>
+</section>
+
+<!-- ========================= 5면 ========================= -->
+<section class="page-break">
+  <h2><span class="num">05</span> 그림으로 한 번 더</h2>
 
   <figure>
     <img src="../figures/ttft_cdf.png" alt="TTFT 분포">
-    <figcaption><b>그림 2.</b> 계층 구성별 TTFT 분포(model-predicted). 캐시 유무보다
+    <figcaption><b>그림 4.</b> 계층 구성별 TTFT 분포(측정 상수 기반 model-predicted). 캐시 유무보다
       <b>2차 계층의 크기</b>가 분포를 왼쪽으로 옮깁니다. 수직 점선이 2초 SLO입니다.</figcaption>
   </figure>
 
   <figure>
     <img src="../figures/tier_breakeven.png" alt="복원 대 재계산">
-    <figcaption><b>그림 3.</b> 재계산(검정)은 제곱으로 늘고 복원(색)은 선형입니다. 두 선이 만나는
+    <figcaption><b>그림 5.</b> 재계산(검정)은 제곱으로 늘고 복원(색)은 선형입니다. 두 선이 만나는
       지점이 손익분기이며, 실제로는 가장 짧은 프리픽스에서 이미 복원이 이깁니다.</figcaption>
   </figure>
 
   <div class="caveat">
     <b>한계를 먼저 밝힙니다</b>
-    단일 소비자 GPU이고 GDDR6X(HBM 아님), PCIe(NVLink·CXL 아님)입니다. 하드웨어 실측은 아직
-    수행하지 않았고, 해석 모델의 <code>flops_eff = 0.35</code>, <code>bw_eff = 0.80</code>은 가정값입니다.
-    그래서 시간 축이 들어간 모든 결과에 <code>model-predicted</code>를 표기했습니다. 주장하는 것은
-    절대값이 아니라 <b>곡선의 형태와 워크로드 간 비율</b>입니다. HBM4·CXL 파라미터는 공개 사양 기반
-    가정이며, 실측 데이터를 얻으면 <code>tier.Calibration</code> 두 스칼라만 바꿔 전체 결과가 재생성됩니다.
+    단일 소비자 GPU이고 GDDR6X(HBM 아님), PCIe 3.0(NVLink·CXL 아님)입니다. <b>보정은 실측이지만
+    캐시 거동은 시뮬레이션</b>입니다 — hit rate는 시뮬레이터가 낸 값이므로 거기서 파생된 시간은 여전히
+    <code>model-predicted</code>로 표기했습니다. vLLM 서빙 실측(prefix caching on/off, KV offload sweep)은
+    Windows 네이티브 미지원으로 아직 못 했습니다(WSL2와 약 30 GB 필요, 이 호스트는 C: 여유 2 GB).
+    HBM4·CXL 파라미터는 공개 사양 기반 가정입니다. 주장하는 것은 절대값이 아니라 <b>곡선의 형태와
+    워크로드 간 비율</b>이며, 새 측정값이 생기면 <code>tier.Calibration</code>만 바꿔 전체가 재생성됩니다.
   </div>
 
   <h3>엔지니어링 판단 세 가지</h3>
@@ -341,7 +410,8 @@
         <td>Vidur 공식 프로파일에 3090 Ti가 없어 프로파일링 비용이 일정 예산을 초과. 필요한 것은
             블록 단위 prefix 재사용 + 2계층 배치뿐이라 300줄로 충분</td></tr>
     <tr><td>GPU 독립 경로를 먼저 완성</td><td>vLLM 설치 후 실측부터</td>
-        <td>설치 리스크가 산출물 전체를 막는 구조는 나쁘다. 실측은 보정(calibration)으로 뒤에 붙는 설계</td></tr>
+        <td>설치 리스크가 산출물 전체를 막는 구조는 나쁘다. 실제로 vLLM은 Windows 미지원이었고,
+            보정은 torch 마이크로벤치 + HF 모델로 당일 끝났다</td></tr>
     <tr><td>자체 replayer</td><td><code>vllm bench serve</code></td>
         <td>hash_ids → 동일 토큰 블록 매핑으로 <b>prefix 공유 구조를 보존</b>해야 하고, 도착 시각 재생도 필요</td></tr>
   </table>
@@ -356,12 +426,12 @@
       <code>nbformat</code>으로 읽어 실행하고 채점 셀까지 통과시킵니다.</li>
   </ul>
 
-  <div class="foot"><span>KV-Tier · 4 / 5</span><span>그림과 판단</span></div>
+  <div class="foot"><span>KV-Tier · 5 / 6</span><span>그림과 판단</span></div>
 </section>
 
-<!-- ========================= 5면 ========================= -->
+<!-- ========================= 6면 ========================= -->
 <section class="page-break">
-  <h2><span class="num">05</span> 직접 실행해 보십시오</h2>
+  <h2><span class="num">06</span> 직접 실행해 보십시오</h2>
 
   <p>GPU도, 데이터 준비도, 계정도 필요하지 않습니다. 세 줄입니다.</p>
 
@@ -373,18 +443,25 @@ pip install -r requirements.txt
 python demo/run_demo.py --fast
 
 <span class="c"># 3) 전체 평가 — 실제 Mooncake trace를 받아 13초 만에 모든 수치와 그림을 재생성</span>
-python -m kvtier.cli eval</pre>
+python -m kvtier.cli eval --calibrated
+
+<span class="c"># (CUDA가 있으면) 이 GPU를 직접 재서 모델을 다시 보정 — 측정 전용 venv 사용</span>
+python -m kvtier.cli calibrate --model qwen3-8b --hf Qwen/Qwen3-8B</pre>
 
   <p>데모는 이 포트폴리오의 네 가지 주장을 순서대로 다시 계산해 보여줍니다.</p>
 
-<pre>------------------------------------------------------------------------
+<pre><span class="k">calibrated on real hardware: NVIDIA GeForce RTX 3090 Ti, read 939.2 GB/s,
+GEMM 82.0 TFLOPS, link 11.48 GB/s</span>
+------------------------------------------------------------------------
 1. How much KV fits on this GPU at all?
 ------------------------------------------------------------------------
   qwen3-8b: 144 KiB per token (2 x 36 layers x 8 KV heads x 128 dim x 2 B)
   GQA already saves 4x vs multi-head attention
   RTX 3090 Ti: 24.00 GiB - weights 15.26 GiB - overhead = 6.82 GiB for KV
   =&gt; 49,697 tokens of KV, i.e. 97 Mooncake blocks of 512 tokens
-  =&gt; decode floor 20.3 ms/token (49 tok/s) before any KV is read
+  =&gt; decode floor 17.4 ms/token (57 tok/s) before any KV is read
+  =&gt; measured on this machine: 113 ms/token with HF eager, i.e. 96 ms of
+     runtime overhead above the byte floor
 
 ------------------------------------------------------------------------
 3. What does the real GPU capacity actually buy?
@@ -395,10 +472,11 @@ python -m kvtier.cli eval</pre>
 ------------------------------------------------------------------------
 4. Does a second memory tier pay for itself?
 ------------------------------------------------------------------------
-  recompute an 8K prefix: 5499 ms   |   restore its KV over PCIe 4.0: 54 ms
+  recompute an 8K prefix: 3127 ms   |   restore its KV from Host DRAM
+  over PCIe (measured 11.5 GB/s): 111 ms
   break-even prefix length: 1 token(s) -&gt; any full block is worth restoring
-  GPU only               tiered hit 35.44%  TTFT p50 4365 ms  SLO  24.7%  [model-predicted]
-  GPU + host DRAM (8x)   tiered hit 94.51%  TTFT p50  348 ms  SLO  99.7%  [model-predicted]
+  GPU only               tiered hit 35.44%  TTFT p50 2484 ms  SLO  41.7%  [model-predicted]
+  GPU + host DRAM (8x)   tiered hit 94.51%  TTFT p50  260 ms  SLO 100.0%  [model-predicted]
 <span class="k">KV-Tier demo complete in 0.8s</span></pre>
 
   <p>게이트도 직접 돌려볼 수 있습니다. <code>python mocktest/run_mocktest.py</code> 는 8종 검사를
@@ -408,6 +486,8 @@ python -m kvtier.cli eval</pre>
   <table>
     <tr><th style="width:34%">무엇</th><th>어디</th></tr>
     <tr><td>평가 결과 전문</td><td><code>results/EVAL.md</code> · <code>results/summary.json</code></td></tr>
+    <tr><td>하드웨어 실측 원본</td><td><code>results/calibration.json</code> ·
+        <code>results/calibration_report.json</code> (모델별 파일 포함)</td></tr>
     <tr><td>설계 의도와 트레이드오프</td><td><code>docs/02-ARCHITECTURE.md</code> · <code>docs/06-DECISIONS.md</code></td></tr>
     <tr><td>하드웨어 실측 절차</td><td><code>docs/07-OPERATIONS.md</code> §3 (vLLM 기동 플래그 포함)</td></tr>
     <tr><td>기술 학습 자료</td><td><code>notebooks/01~07</code> — 설명 → 직접 구현 → 자동 채점 → 답안</td></tr>
@@ -415,14 +495,16 @@ python -m kvtier.cli eval</pre>
 
   <h3>다음에 할 일</h3>
   <ul>
-    <li><strong>실측 보정</strong>: Python 3.12 venv + vLLM로 <code>--kv-cache-memory-bytes</code> sweep,
-      <code>flops_eff</code>·<code>bw_eff</code>를 측정값으로 교체하고 예측 오차표를 추가</li>
-    <li><strong>offload 실측</strong>: <code>--kv-offloading-backend native</code>로 2계층 모델을 실제 전송으로 검증</li>
+    <li><strong>vLLM 서빙 실측</strong>: WSL2에서 <code>--kv-cache-memory-bytes</code> sweep과
+      <code>--kv-offloading-backend native</code>로 prefix caching·offload의 엔진 동작을 검증하고,
+      그 런타임의 <code>decode_overhead_ms</code>를 HF eager 수치와 비교</li>
+    <li><strong>KV 양자화 실측</strong>: FP8 KV가 Ampere에서 동작하는 경로를 확인해 "용량 2배"를
+      분석식이 아닌 측정으로 제시</li>
     <li><strong>에이전트 trace 연동</strong>: 합성 워크로드를 공개 에이전트 trace로 대체해
       "에이전트는 용량 문제"를 실데이터로 고정</li>
   </ul>
 
-  <div class="foot"><span>KV-Tier · 5 / 5</span><span>sk826@cornell.edu · github.com/shaunsukgyukoh/KV-Tier</span></div>
+  <div class="foot"><span>KV-Tier · 6 / 6</span><span>sk826@cornell.edu · github.com/shaunsukgyukoh/KV-Tier</span></div>
 </section>
 
 </div>

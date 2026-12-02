@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from kvtier import plots, sim, tier, traces  # noqa: E402
+from kvtier import hwbench, plots, sim, tier, traces  # noqa: E402
 from kvtier.kvcalc import GPUS, GiB, MODELS, fmt_bytes, kv_capacity_after_weights  # noqa: E402
 
 OUT = ROOT / "figures" / "demo"
@@ -39,6 +39,15 @@ def main() -> int:
     model, gpu = MODELS[args.model], GPUS[args.gpu]
     OUT.mkdir(parents=True, exist_ok=True)
 
+    cal = tier.Calibration()
+    payload = hwbench.load()
+    if payload:  # a measurement from this machine beats the assumed constants
+        cal = tier.Calibration.from_measurement(payload)
+        tier.TIERS.update(tier.tiers_from_measurement(payload))
+        print(f"calibrated on real hardware: {payload['gpu_name_measured']}, "
+              f"read {payload['read_gbps']} GB/s, GEMM {payload['gemm_tflops']} TFLOPS, "
+              f"link {payload['link_gbps']} GB/s")
+
     # 1 ---------------------------------------------------------------------
     rule("1. How much KV fits on this GPU at all?")
     free = kv_capacity_after_weights(gpu, model)
@@ -49,8 +58,13 @@ def main() -> int:
     print(f"  {gpu.name}: {fmt_bytes(gpu.vram_bytes)} - weights {fmt_bytes(model.weight_bytes())}"
           f" - overhead = {fmt_bytes(free)} for KV")
     print(f"  => {tokens:,} tokens of KV, i.e. {tokens // 512} Mooncake blocks of 512 tokens")
-    print(f"  => decode floor {tier.tpot_ms(model, gpu, 0):.1f} ms/token "
-          f"({1000 / tier.tpot_ms(model, gpu, 0):.0f} tok/s) before any KV is read")
+    floor = tier.tpot_ms(model, gpu, 0, cal=cal)
+    print(f"  => decode floor {floor:.1f} ms/token ({1000 / floor:.0f} tok/s) "
+          f"before any KV is read")
+    if payload and payload.get("decode_overhead_ms_hf_eager"):
+        print(f"  => measured on this machine: {payload['model']['decode'][0]['tpot_ms']:.0f} "
+              f"ms/token with HF eager, i.e. {payload['decode_overhead_ms_hf_eager']:.0f} ms "
+              f"of runtime overhead above the byte floor")
 
     # 2 ---------------------------------------------------------------------
     rule("2. How much of a real workload could be reused?")
@@ -91,18 +105,20 @@ def main() -> int:
 
     # 4 ---------------------------------------------------------------------
     rule("4. Does a second memory tier pay for itself?")
-    be = tier.breakeven_tokens(model, gpu, "dram-pcie4")
-    rec = tier.prefill_ms(model, gpu, 8192)
+    be = tier.breakeven_tokens(model, gpu, "dram-pcie4", cal)
+    rec = tier.prefill_ms(model, gpu, 8192, cal)
     res = tier.TIERS["dram-pcie4"].restore_ms(model.kv_bytes(8192))
-    print(f"  recompute an 8K prefix: {rec:.0f} ms   |   restore its KV over PCIe 4.0: {res:.0f} ms")
+    print(f"  recompute an 8K prefix: {rec:.0f} ms   |   restore its KV from "
+          f"{tier.TIERS['dram-pcie4'].name}: {res:.0f} ms")
     print(f"  break-even prefix length: {be} token(s) -> any full block is worth restoring")
     scen = {}
     for label, l2, tkey in (("GPU only", 0, "dram-pcie4"),
                             ("GPU + host DRAM (8x)", gpu_blocks * 8, "dram-pcie4"),
                             ("GPU + CXL pool (64x)", gpu_blocks * 64, "cxl-pool")):
         r = sim.simulate(tr, gpu_blocks, "lru", l2_capacity_blocks=l2, keep_per_request=True)
-        ttfts = tier.predict_trace(model, gpu, r.per_request, tr.block_size, tkey)
-        tpots = [tier.tpot_ms(model, gpu, q.input_len) for q in tr.requests[:len(ttfts)]]
+        ttfts = tier.predict_trace(model, gpu, r.per_request, tr.block_size, tkey, cal)
+        tpots = [tier.tpot_ms(model, gpu, q.input_len, cal=cal)
+                 for q in tr.requests[:len(ttfts)]]
         a = tier.slo_attainment(ttfts, tpots, 2000, 50)
         scen[label] = ttfts
         print(f"  {label:<22} tiered hit {r.tiered_hit_rate * 100:5.2f}%  "

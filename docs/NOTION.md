@@ -16,22 +16,40 @@
 - 모델/장비: Qwen3-8B (bf16) / RTX 3090 Ti 24 GB / Mooncake FAST'25 trace
 - 재현: `pip install -r requirements.txt` → `python -m kvtier.cli eval` (13초, GPU 불필요)
 
-## 핵심 결과 (2026-12-02 실행)
+## 핵심 결과 (2026-12-02 실행, 3090 Ti 실측 보정 후)
 
 | 항목 | 값 |
 |---|---|
-| KV 바이트/토큰 (Qwen3-8B bf16) | 144 KiB (512토큰 블록 = 72 MiB) |
-| 3090 Ti의 KV 가용 공간 | 6.82 GiB = 49,697 토큰 = 97 블록 (가중치 15.26 GiB 제외) |
-| TPOT 하한 | 20.3 ms/token (≈49 tok/s), 능선점 79 FLOP/B |
+| KV 바이트/토큰 (Qwen3-8B bf16) | 144 KiB (512토큰 블록 = 72 MiB) — **실측 오차 0** |
+| 3090 Ti의 KV 가용 공간 | 6.82 GiB = 49,697 토큰 = 97 블록 (가중치 15.26 GiB, 실측 일치) |
+| TPOT 바이트 하한 | 17.4 ms/token (≈57 tok/s), 능선점 79 FLOP/B |
 | 재사용 상한 — 대화형 / 에이전트형 | 33.8% / 52.1% |
 | 무릎점 (상한의 90%) | conversation 2,304 GiB · toolagent 1,152 GiB · 합성 에이전트 36 GiB |
 | 동시 KV 수요 p99 (1시간 샘플) | 약 90 GiB |
 | 단일 GPU 실제 hit rate | 3.76% |
-| 2차 계층 64배 추가 시 | 계층 합산 hit 14.7%, SLO 충족률 30.9% → 38.2% |
-| 복원 vs 재계산 손익분기 | DRAM/CXL 1토큰, NVMe 6토큰 |
+| 2차 계층 추가 시 SLO 충족률 | GPU만 42.3% → +DRAM 8배 42.5% → **+CXL급 64배 49.3%** |
+| 복원 vs 재계산 손익분기 | DRAM 1토큰, CXL 2, NVMe 11 |
 | reuse-value vs LRU (동일 용량) | +7.3pp (toolagent), +29.7pp (멀티에이전트) |
 
 **결론**: 용량 → hit rate → TTFT. 대역폭은 TPOT 하한. 단일 노드에서 묶이는 쪽은 **용량**.
+
+## 하드웨어 실측 (`kvtier calibrate`)
+
+| 측정 | 가정값 | 실측값 |
+|---|---|---|
+| device read 대역폭 | 806 GB/s | **937 GB/s** (bw_eff 0.93) |
+| dense FP16 GEMM | 80 TFLOPS 스펙 | **80.6 TFLOPS** (99%+) |
+| prefill 효율 flops_eff | 0.35 | **0.616** (Qwen3-8B forward 피팅) |
+| host→device 링크 | 25 GB/s (PCIe 4.0 가정) | **11.5 GB/s** (실제는 PCIe 3.0 x16) |
+| 전송 고정비용 | 0.3 ms/call | **0.033 ms/call** |
+| KV 바이트/토큰 · 가중치 | 공식값 | **오차 0으로 일치** |
+| 실제 TPOT (HF eager) | — | **113 ms** → 런타임 오버헤드 95.7 ms/token |
+| 전송 크기별 대역폭 | — | 64 KiB **16%** / 2 MiB 92% / 16 MiB 100% of peak |
+
+두 가지 교훈:
+
+1. 핵심 공식(KV 바이트/토큰, 가중치)은 실측으로 **검증**됐다.
+2. 디코드 실측을 "대역폭 효율"로 역산하면 안 된다. 차이는 GPU가 아니라 **런타임 비용**이다 (D-11).
 
 ## 차별화 포인트
 
@@ -55,8 +73,10 @@ rank = clamp(min(depth,15) - min(freq-1,3), 0, 15)   # 클수록 먼저 축출
 - [x] 면접관용 데모 (`demo/run_demo.py`, 60초, GPU 불필요)
 - [x] 포트폴리오 PDF (`report/KV-Tier-Portfolio.pdf`)
 - [x] 릴리스 게이트 (`mocktest/run_mocktest.py`, 8종 검사)
-- [ ] 하드웨어 실측 (H1~H6) → `flops_eff`/`bw_eff` 보정
-- [ ] 태그 `v1.0` 및 지원서 제출
+- [x] GPU 실측 보정 (`kvtier calibrate`) → `flops_eff`/`bw_eff`/링크 대역폭 측정값 반영
+- [ ] vLLM 서빙 실측 (WSL2 + C: 공간 필요)
+- [x] 태그 `v1.0`
+- [ ] 지원서 제출
 
 ## 학습 로드맵 (노트북)
 
@@ -75,7 +95,9 @@ rank = clamp(min(depth,15) - min(freq-1,3), 0, 15)   # 클수록 먼저 축출
 | ID | 이슈 | 다음 행동 |
 |---|---|---|
 | O-01 | Mooncake / Azure trace 라이선스 미확인 | 저장소 LICENSE 확인 (현재 `data/` git 제외) |
-| O-02 | 하드웨어 실측 미수행 | Python 3.12 venv + vLLM → 보정, 예측 오차표 |
+| ~~O-02~~ | ~~GPU 보정 미수행~~ → **완료** | — |
+| O-02b | vLLM 서빙 실측 미수행 (Windows 미지원 + C: 여유 2 GB) | WSL vhdx를 D:로 이전 후 수행 |
+| O-08 | HF eager 디코드 오버헤드 95.7 ms/token | vLLM 런타임의 오버헤드 측정 |
 | O-03 | Ampere FP8 KV 지원 불확실 | 3090 Ti에서 `--kv-cache-dtype fp8` 시도 결과 기록 |
 | O-04 | Mooncake 입력 길이가 단일 GPU에 과대 | `--scale` 민감도 부록 |
 | O-05 | T4 보조 실험 미수행 | Colab T4에서 1.7B TPOT만 측정 |

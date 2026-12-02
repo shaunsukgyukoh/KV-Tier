@@ -23,13 +23,26 @@
 - [x] 외삽 그림에 `model-predicted` 표기
 - [x] 시뮬레이터 불변식 테스트 통과 (접두사 연속 / 부분 블록 / 계층 회복 / 정책 비열화)
 
-## D. 하드웨어 실측 (이월)
+## D. 하드웨어 실측
 
+### D-1. GPU 보정 (완료, 2026-12-02)
+
+- [x] 측정 전용 Python 3.11 venv + torch cu128 (캐시 전부 D:)
+- [x] `kvtier calibrate --model qwen3-8b --hf Qwen/Qwen3-8B` 실행
+- [x] device read 대역폭 937 GB/s, GEMM 80.6 TFLOPS, 링크 11.5 GB/s, 고정비용 0.033 ms 측정
+- [x] KV 바이트/토큰·가중치 바이트가 예측과 **오차 0**임을 확인
+- [x] 디코드 오버헤드를 대역폭과 분리 기록 (HF eager 95.7 ms/token)
+- [x] `eval --calibrated`로 전체 결과 재생성, EVAL.md에 보정 출처 명시
+- [x] 보정 전후 비교 그림 (`figures/calibration.png`, `figures/link_chunks.png`)
+
+### D-2. vLLM 서빙 실측 (보류 — O-02b)
+
+- [ ] WSL2 Ubuntu에 vLLM 설치 (C: 여유 확보 또는 vhdx를 D:로 이전)
 - [ ] 서버 기동: `--kv-cache-memory-bytes`로 KV 용량 **명시 고정** (gpu_memory_utilization 무시됨)
 - [ ] 설정당 워밍업 1회 + 본 측정 3회, p50/p99와 표준편차 기록
 - [ ] `/metrics`의 `vllm:prefix_cache_hits / queries` 증분으로 hit rate 계산
-- [ ] 버전·드라이버·클럭·전력 제한을 `results/env.json`에 기록
-- [ ] 실측값으로 `tier.Calibration` 보정 후 `eval` 재실행
+- [ ] 버전·드라이버·클럭·전력 제한을 `results/env.csv`에 기록
+- [ ] vLLM 런타임의 `decode_overhead_ms` 측정해 HF eager 수치와 비교
 
 ## E. 문서
 

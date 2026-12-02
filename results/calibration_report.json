@@ -1,0 +1,35 @@
+{
+  "payload_path": "results/calibration.json",
+  "comparison": [
+    {
+      "quantity": "weights (GiB)",
+      "assumed": 15.255063772201538,
+      "measured": 15.256433486938477
+    },
+    {
+      "quantity": "KV bytes/token",
+      "assumed": 147456,
+      "measured": 147456.0
+    },
+    {
+      "quantity": "prefill 512 tok (ms)",
+      "assumed": 302.28105040457143,
+      "measured": 160.41
+    },
+    {
+      "quantity": "prefill 1024 tok (ms)",
+      "assumed": 610.0842016182856,
+      "measured": 346.94
+    },
+    {
+      "quantity": "TPOT @ctx 0 (ms)",
+      "assumed": 20.3125,
+      "measured": 113.132
+    },
+    {
+      "quantity": "TPOT @ctx 2048 (ms)",
+      "assumed": 20.68699142857143,
+      "measured": 110.585
+    }
+  ]
+}

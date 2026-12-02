@@ -1,0 +1,75 @@
+{
+  "gpu": "rtx3090ti",
+  "gpu_name_measured": "NVIDIA GeForce RTX 3090 Ti",
+  "bw_eff": 0.9292,
+  "flops_eff": 1.008,
+  "read_gbps": 936.6,
+  "copy_gbps": 897.4,
+  "gemm_tflops": 80.6,
+  "link_gbps": 11.11,
+  "link_fixed_ms": 0.0349,
+  "overhead_ms": 5.0,
+  "kv_bytes_per_token_measured": 114688.0,
+  "prefill_points": "[{\"tokens\": 512, \"ms\": 68.5, \"tok_per_s\": 7475.0}, {\"tokens\": 1024, \"ms\": 110.1, \"tok_per_s\": 9300.8}, {\"tokens\": 2048, \"ms\": 267.95, \"tok_per_s\": 7643.2}, {\"tokens\": 4096, \"ms\": 780.02, \"tok_per_s\": 5251.1}]",
+  "decode_points": "[{\"ctx_tokens\": 0, \"tpot_ms\": 62.423, \"tok_per_s\": 16.0}, {\"ctx_tokens\": 2048, \"tpot_ms\": 62.057, \"tok_per_s\": 16.1}, {\"ctx_tokens\": 8192, \"tpot_ms\": 60.136, \"tok_per_s\": 16.6}]",
+  "notes": "{\"pcie_by_chunk\": [{\"chunk_bytes\": 65536, \"ms\": 0.040832001715898514, \"gbps\": 1.605015606533016}, {\"chunk_bytes\": 524288, \"ms\": 0.06361600011587143, \"gbps\": 8.241448677141781}, {\"chunk_bytes\": 2097152, \"ms\": 0.20457600057125092, \"gbps\": 10.25121223478798}, {\"chunk_bytes\": 16777216, \"ms\": 1.510208010673523, \"gbps\": 11.109208719213251}, {\"chunk_bytes\": 268435456, \"ms\": 24.52777671813965, \"gbps\": 10.944141374276175}]}",
+  "host": "3.11.0 / torch 2.11.0+cu128",
+  "model": {
+    "hf_id": "Qwen/Qwen3-1.7B",
+    "config": {
+      "layers": 28,
+      "kv_heads": 8,
+      "head_dim": 128,
+      "hidden": 2048
+    },
+    "weight_bytes_measured": 3441149952,
+    "weight_bytes_predicted": 3440000000.0,
+    "prefill": [
+      {
+        "tokens": 512,
+        "ms": 68.5,
+        "tok_per_s": 7475.0
+      },
+      {
+        "tokens": 1024,
+        "ms": 110.1,
+        "tok_per_s": 9300.8
+      },
+      {
+        "tokens": 2048,
+        "ms": 267.95,
+        "tok_per_s": 7643.2
+      },
+      {
+        "tokens": 4096,
+        "ms": 780.02,
+        "tok_per_s": 5251.1
+      }
+    ],
+    "decode": [
+      {
+        "ctx_tokens": 0,
+        "tpot_ms": 62.423,
+        "tok_per_s": 16.0
+      },
+      {
+        "ctx_tokens": 2048,
+        "tpot_ms": 62.057,
+        "tok_per_s": 16.1
+      },
+      {
+        "ctx_tokens": 8192,
+        "tpot_ms": 60.136,
+        "tok_per_s": 16.6
+      }
+    ],
+    "kv_bytes_per_token_measured": 114688.0,
+    "kv_bytes_per_token_predicted": 114688,
+    "peak_allocated_bytes": 14796457984
+  },
+  "flops_eff_model": 0.2566,
+  "bw_eff_model": 0.0547,
+  "decode_floor_ms": 3.673,
+  "decode_overhead_ms_hf_eager": 58.75,
+  "measured_at": "2026-12-02T17:33:35"
+}

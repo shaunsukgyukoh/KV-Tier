@@ -5,5 +5,9 @@ pytest>=7.4
 nbformat>=5.9
 requests>=2.31
 
-# Hardware benchmarking lives in a separate Python 3.12 venv; see docs/07-OPERATIONS.md
+# Hardware measurement (kvtier.hwbench) lives in a separate Python 3.11 venv because
+# this interpreter has no CUDA build. See docs/07-OPERATIONS.md section 3.
+#   pip install torch --index-url https://download.pytorch.org/whl/cu128
+#   pip install transformers accelerate
+# vLLM serving measurement needs WSL2 on Windows:
 # vllm>=0.32

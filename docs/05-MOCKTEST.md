@@ -37,6 +37,10 @@ MOCK TEST PASSED — safe to push and merge.
 | 7 | interviewer demo | 면접관 앞에서 터짐 | `demo/run_demo.py --fast` 종료코드 0 + 완료 문장 출력 |
 | 8 | portfolio pdf | 제출물 없음 | `report/KV-Tier-Portfolio.pdf` 존재, 20 KB 초과 |
 
+추가로 단위 테스트가 **보정 일관성**을 지킨다. `results/calibration.json`이 있는데
+`results/summary.json`이 보정 전 수치면 `test_measured_calibration_is_used_when_present`가 실패한다.
+즉 실측을 하고도 `eval --calibrated`를 빼먹은 채로는 게이트를 통과할 수 없다.
+
 ## 3. 실패 시 대응
 
 | 실패 | 1차 조치 | 2차 (막히면) |

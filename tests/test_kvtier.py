@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from kvtier import kvcalc, metrics, plots, replay, sim, tier, traces
+from kvtier import hwbench, kvcalc, metrics, plots, replay, sim, tier, traces
 from kvtier.cli import main
 
-MODULES = [kvcalc, traces, sim, tier, metrics, plots, replay]
+MODULES = [kvcalc, traces, sim, tier, metrics, plots, replay, hwbench]
 
 
 @pytest.mark.parametrize("mod", MODULES, ids=[m.__name__.split(".")[-1] for m in MODULES])
@@ -88,6 +88,33 @@ def test_cli_offline_eval_on_synthetic(tmp_path, monkeypatch):
     assert summary["slo"] and summary["knee"]
     assert len(list((tmp_path / "figures").glob("*.png"))) >= 5
     assert "Evaluation results" in (tmp_path / "results" / "EVAL.md").read_text()
+
+
+def test_calibration_round_trip():
+    """A measurement file must override the assumed scalars, model fit winning."""
+    payload = {"bw_eff": 0.5, "flops_eff": 0.2, "bw_eff_model": 0.44,
+               "flops_eff_model": 0.11, "link_gbps": 12.5, "link_fixed_ms": 0.9,
+               "measured_at": "t", "gpu_name_measured": "X"}
+    cal = tier.Calibration.from_measurement(payload)
+    # prefill takes the model-level fit; decode keeps the microbenchmark bandwidth,
+    # so framework overhead never masquerades as memory bandwidth
+    assert (cal.bw_eff, cal.flops_eff) == (0.5, 0.11) and "measured" in cal.source
+    assert cal.decode_overhead_ms == 0.0
+    assert tier.Calibration.from_measurement(payload, 57.0).decode_overhead_ms == 57.0
+    tiers = tier.tiers_from_measurement(payload)
+    assert tiers["dram-pcie4"].bw == 12.5e9 and tiers["dram-pcie4"].fixed_ms == 0.9
+    assert tiers["cxl-pool"] is tier.TIERS["cxl-pool"]  # untouched rows stay
+
+
+def test_measured_calibration_is_used_when_present():
+    """If results/calibration.json exists, the committed eval must have used it."""
+    root = Path(__file__).resolve().parent.parent
+    cal_p, sum_p = root / "results" / "calibration.json", root / "results" / "summary.json"
+    if not (cal_p.exists() and sum_p.exists()):
+        pytest.skip("no measurement on this machine")
+    s = json.loads(sum_p.read_text(encoding="utf-8"))
+    assert s.get("calibration", {}).get("source", "").startswith("measured"), \
+        "run `python -m kvtier.cli eval --calibrated` after calibrating"
 
 
 def test_results_are_committed_and_fresh():

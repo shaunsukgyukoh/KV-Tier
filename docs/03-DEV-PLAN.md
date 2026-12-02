@@ -22,18 +22,32 @@
 | P9 포트폴리오 | `report/portfolio.html` → PDF, `demo/` | 완료 | mock test PDF 존재 검사 |
 | P10 게이트 | `mocktest/run_mocktest.py` 통과 후 push/merge | 완료 | 아래 §3 |
 
-## 2. 남은 작업 (하드웨어 실측 — 별도 세션)
+## 2. 하드웨어 실측
 
-| 순서 | 작업 | 예상 | 중단 기준 |
+| 순서 | 작업 | 상태 | 결과 |
 |---|---|---|---|
-| H1 | Python 3.12 venv + vLLM 설치(CUDA 13 휠), Qwen3-8B 기동 | 2h | 설치 2회 실패 시 Qwen3-1.7B로 축소 |
-| H2 | `--kv-cache-memory-bytes` sweep (1·2·4·6 GiB) × QPS | 3h | OOM 반복 시 `--max-model-len` 축소 |
-| H3 | prefix caching on/off × 공유 prefix 길이 | 2h | — |
-| H4 | `--kv-offloading-backend native --kv-offloading-size` sweep | 2h | 미지원 버전이면 LMCache로 대체, 안 되면 건너뛰고 기록 |
-| H5 | `flops_eff`/`bw_eff` 보정 → 예측 오차표 | 2h | — |
-| H6 | T4 보조 실험(대역폭 민감도) | 2h | 선택. 생략 시 보고서에 명시 |
+| H1 | 측정 환경 구성 (Python 3.11 venv + torch cu128, 캐시 전부 D:) | 완료 | torch 2.11.0+cu128, RTX 3090 Ti 인식 |
+| H5 | `kvtier/hwbench.py` — 대역폭·GEMM·PCIe·실모델 prefill/decode·KV 실바이트 | 완료 | `results/calibration.json`, 오차표, `figures/calibration.png` |
+| H5b | 측정값으로 모델 보정 후 전체 재생성 | 완료 | `kvtier.cli eval --calibrated` |
+| H2 | vLLM `--kv-cache-memory-bytes` sweep × QPS | 보류 | WSL2 필요 + C: 여유 2 GB (O-02b) |
+| H3 | vLLM prefix caching on/off × 공유 prefix 길이 | 보류 | 위와 동일 |
+| H4 | vLLM `--kv-offloading-size` sweep | 보류 | 위와 동일 |
+| H6 | T4 보조 실험(대역폭 민감도) | 미수행 | 선택 과제 (O-05) |
 
 실측이 모델과 어긋나면 **모델을 고치고 결과를 다시 생성한다.** 수치를 손으로 맞추지 않는다.
+실제로 그렇게 했다: 디코드 실측이 바이트 하한의 14배로 나오자 `bw_eff`를 낮추는 대신
+`decode_overhead_ms`라는 런타임 항을 새로 만들었다(`06-DECISIONS.md` D-11).
+
+### 측정 결과 요약 (RTX 3090 Ti, 2026-12-02)
+
+| 측정 | 가정값 | 실측값 |
+|---|---|---|
+| device read 대역폭 | 806 GB/s (= 1008 × 0.80) | **937 GB/s** (bw_eff 0.93) |
+| dense FP16 GEMM | 80 TFLOPS 스펙 | **79.8 TFLOPS** (스펙의 99.8%) |
+| prefill 효율 `flops_eff` | 0.35 | **0.25** (실제 forward 피팅) |
+| host→device 링크 | 25 GB/s (PCIe 4.0 가정) | **11.7 GB/s** (이 보드는 PCIe 3.0 x16) |
+| 전송 고정비용 | 0.3 ms/call | **0.033 ms/call** |
+| KV 바이트/토큰 | 공식값 | **공식값과 정확히 일치** |
 
 ## 3. 작업 분해 규칙
 

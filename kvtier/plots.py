@@ -111,6 +111,57 @@ def fig_tpot_bandwidth(points: list[tuple[str, float, float]], out: Path,
     return _save(fig, out)
 
 
+def fig_calibration(prefill: list[tuple[int, float, float, float]],
+                    decode: list[tuple[int, float, float]], out: Path,
+                    title: str = "Model vs measured hardware") -> Path:
+    """prefill: (tokens, assumed_ms, calibrated_ms, measured_ms).
+    decode:  (ctx_tokens, byte_floor_ms, measured_ms).
+    """
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.4, 3.2))
+    xs = [t for t, *_ in prefill]
+    ax1.plot(xs, [a for _, a, _, _ in prefill], ls="--", lw=1.4, color=SERIES[1],
+             label="assumed (flops_eff 0.35)")
+    ax1.plot(xs, [c for _, _, c, _ in prefill], lw=1.6, color=SERIES[0],
+             label="calibrated")
+    ax1.scatter(xs, [m for *_, m in prefill], s=30, color=INK, zorder=3,
+                label="measured")
+    ax1.set_xscale("log")
+    _style(ax1, "Prefill", "prompt tokens (log)", "ms")
+    ax1.legend(frameon=False, fontsize=7.5)
+
+    if decode:
+        ctxs = [c for c, _, _ in decode]
+        idx = range(len(ctxs))
+        ax2.bar([i - 0.2 for i in idx], [f for _, f, _ in decode], width=0.4,
+                color=SERIES[0], label="byte floor (bandwidth)")
+        ax2.bar([i + 0.2 for i in idx], [m for _, _, m in decode], width=0.4,
+                color=SERIES[1], label="measured (HF eager)")
+        ax2.set_xticks(list(idx), [f"ctx {c}" for c in ctxs], fontsize=8)
+    _style(ax2, "Decode per token", "", "ms")
+    ax2.legend(frameon=False, fontsize=7.5)
+    fig.suptitle(title, fontsize=11, color=INK, x=0.02, ha="left")
+    return _save(fig, out)
+
+
+def fig_link_chunks(rows: list[dict], out: Path, peak: float | None = None,
+                    title: str = "Restore bandwidth vs transfer size (measured)") -> Path:
+    """Why KV transfer block size matters: small copies never reach link speed."""
+    fig, ax = plt.subplots(figsize=(6.2, 3.2))
+    xs = [r["chunk_bytes"] / 1024 for r in rows]
+    ys = [r["gbps"] for r in rows]
+    ax.plot(xs, ys, marker="o", ms=4, lw=1.7, color=SERIES[0])
+    if peak:
+        ax.axhline(peak, ls="--", lw=1.1, color=INK)
+        ax.text(xs[0], peak, f" link peak {peak:.1f} GB/s", fontsize=7.5, va="bottom",
+                color=INK)
+    for x, y in zip(xs, ys):
+        ax.annotate(f"{y:.1f}", (x, y), textcoords="offset points", xytext=(0, -11),
+                    fontsize=7, ha="center", color=INK)
+    ax.set_xscale("log")
+    _style(ax, title, "transfer size (KiB, log)", "GB/s")
+    return _save(fig, out)
+
+
 def fig_slo_heatmap(grid: list[list[float]], xlabels: list[str], ylabels: list[str],
                     out: Path, title: str = "SLO attainment: tier bandwidth x capacity") -> Path:
     fig, ax = plt.subplots(figsize=(6.2, 3.6))
@@ -138,6 +189,12 @@ def demo() -> None:
                               d / "c.png").exists()
     assert fig_ttft_cdf({"on": [10, 20, 30], "off": [100, 200]}, d / "d.png", 150).exists()
     assert fig_tpot_bandwidth([("8B", 16e9, 16.0)], d / "e.png").exists()
+    assert fig_calibration([(512, 64, 90, 73), (1024, 130, 182, 114)],
+                           [(0, 4.3, 64.8), (2048, 4.6, 62.1)], d / "g.png").exists()
+    assert fig_calibration([(512, 64, 90, 73)], [], d / "h.png").exists()
+    assert fig_link_chunks([{"chunk_bytes": 65536, "gbps": 1.7},
+                            {"chunk_bytes": 2097152, "gbps": 10.8}], d / "i.png",
+                           peak=11.7).exists()
     assert fig_slo_heatmap([[0.1, 0.5], [0.6, 0.95]], ["25", "64"], ["8", "64"],
                            d / "f.png").exists()
     print("plots demo OK ->", d)

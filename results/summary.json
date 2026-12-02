@@ -3,11 +3,20 @@
   "gpu": "RTX 3090 Ti",
   "kv_bytes_per_token": 147456,
   "limit": 4000,
+  "calibration": {
+    "flops_eff": 0.6155,
+    "link_eff": 1.0,
+    "bw_eff": 0.9317,
+    "queue_ms": 0.0,
+    "overhead_ms": 5.0,
+    "decode_overhead_ms": 0.0,
+    "source": "measured 2026-12-02T17:49:58 on NVIDIA GeForce RTX 3090 Ti"
+  },
   "envelope": {
     "weights": "15.26 GiB",
     "kv_room": "6.82 GiB",
     "kv_tokens": 49697,
-    "tpot_floor_ms": 20.31,
+    "tpot_floor_ms": 17.44,
     "ridge_flop_per_byte": 79
   },
   "trace_stats": [
@@ -116,29 +125,29 @@
   },
   "breakeven_tokens": {
     "dram-pcie4": 1,
-    "cxl-pool": 1,
-    "nvme": 6
+    "cxl-pool": 2,
+    "nvme": 11
   },
   "tpot_points": [
     {
       "case": "llama-3.2-1b @8k",
       "bytes_per_step": 2748435456.0,
-      "tpot_ms": 3.41
+      "tpot_ms": 2.93
     },
     {
       "case": "qwen3-1.7b @8k",
       "bytes_per_step": 4379524096.0,
-      "tpot_ms": 5.43
+      "tpot_ms": 4.66
     },
     {
       "case": "qwen3-4b @8k",
       "bytes_per_step": 9247959552.0,
-      "tpot_ms": 11.47
+      "tpot_ms": 9.85
     },
     {
       "case": "qwen3-8b @8k",
       "bytes_per_step": 17587959552.0,
-      "tpot_ms": 21.81
+      "tpot_ms": 18.73
     }
   ],
   "slo": {
@@ -146,45 +155,45 @@
       "requests": 4000,
       "ttft_slo_ms": 2000.0,
       "tpot_slo_ms": 50.0,
-      "ttft_ok": 0.2893,
+      "ttft_ok": 0.3942,
       "tpot_ok": 1.0,
-      "attainment": 0.2893,
+      "attainment": 0.3942,
       "hit_rate": 0.0,
       "tiered_hit_rate": 0.0,
-      "ttft_p50_ms": 5119.0
+      "ttft_p50_ms": 2913.1
     },
     "GPU only (97 blocks)": {
       "requests": 4000,
       "ttft_slo_ms": 2000.0,
       "tpot_slo_ms": 50.0,
-      "ttft_ok": 0.3085,
+      "ttft_ok": 0.4228,
       "tpot_ok": 1.0,
-      "attainment": 0.3085,
+      "attainment": 0.4228,
       "hit_rate": 0.0376,
       "tiered_hit_rate": 0.0376,
-      "ttft_p50_ms": 4739.4
+      "ttft_p50_ms": 2697.2
     },
     "GPU + host DRAM": {
       "requests": 4000,
       "ttft_slo_ms": 2000.0,
       "tpot_slo_ms": 50.0,
-      "ttft_ok": 0.3108,
+      "ttft_ok": 0.425,
       "tpot_ok": 1.0,
-      "attainment": 0.3108,
+      "attainment": 0.425,
       "hit_rate": 0.0376,
       "tiered_hit_rate": 0.0414,
-      "ttft_p50_ms": 4739.4
+      "ttft_p50_ms": 2697.2
     },
     "GPU + CXL pool": {
       "requests": 4000,
       "ttft_slo_ms": 2000.0,
       "tpot_slo_ms": 50.0,
-      "ttft_ok": 0.3815,
+      "ttft_ok": 0.4928,
       "tpot_ok": 1.0,
-      "attainment": 0.3815,
+      "attainment": 0.4928,
       "hit_rate": 0.0376,
       "tiered_hit_rate": 0.1469,
-      "ttft_p50_ms": 3633.8
+      "ttft_p50_ms": 2068.5
     }
   },
   "slo_grid": {
@@ -201,24 +210,24 @@
     ],
     "attainment": [
       [
-        0.3088,
-        0.3088,
-        0.3088
+        0.4238,
+        0.4238,
+        0.4238
       ],
       [
-        0.3095,
-        0.3095,
-        0.3095
+        0.4238,
+        0.4238,
+        0.4238
       ],
       [
-        0.316,
-        0.316,
-        0.316
+        0.4295,
+        0.4295,
+        0.4295
       ],
       [
-        0.3815,
-        0.3815,
-        0.382
+        0.4925,
+        0.4928,
+        0.4928
       ]
     ]
   }

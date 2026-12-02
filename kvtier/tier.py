@@ -54,17 +54,53 @@ class Calibration:
     bw_eff: float = 0.80         # fraction of peak device bandwidth seen in decode
     queue_ms: float = 0.0
     overhead_ms: float = 5.0     # scheduler + sampling + detokenise, per request
+    decode_overhead_ms: float = 0.0  # per-step runtime cost on top of the byte floor
+    source: str = "assumed"
 
     def as_row(self) -> dict:
         return vars(self) | {}
 
+    @classmethod
+    def from_measurement(cls, payload: dict, decode_overhead_ms: float = 0.0) -> "Calibration":
+        """Build from results/calibration.json (kvtier.hwbench).
+
+        Prefill takes the model-level fit (a real forward pass includes everything
+        the GEMM microbenchmark leaves out). Decode takes the *microbenchmark*
+        bandwidth, because a model-level decode fit would fold the framework's
+        per-step overhead into a number that pretends to be bandwidth. That
+        overhead is measured separately and only applied if asked for
+        (`decode_overhead_ms`), since it is a property of the runtime, not the GPU.
+        """
+        flops = payload.get("flops_eff_model") or payload.get("flops_eff") or 0.35
+        bw = payload.get("bw_eff") or 0.80
+        return cls(flops_eff=float(flops), bw_eff=float(bw),
+                   decode_overhead_ms=float(decode_overhead_ms),
+                   source=f"measured {payload.get('measured_at', '')} on "
+                          f"{payload.get('gpu_name_measured', '?')}")
+
+
+def tiers_from_measurement(payload: dict) -> dict[str, TierSpec]:
+    """Replace the host-DRAM row with the measured PCIe path, keep the rest."""
+    tiers = dict(TIERS)
+    bw = payload.get("link_gbps")
+    if bw:
+        base = TIERS["dram-pcie4"]
+        tiers["dram-pcie4"] = TierSpec(f"Host DRAM over PCIe (measured {bw:.1f} GB/s)",
+                                       base.capacity_bytes, bw * 1e9, base.latency_us,
+                                       float(payload.get("link_fixed_ms", base.fixed_ms)))
+    return tiers
+
 
 def tpot_ms(model: ModelSpec, gpu: GPUSpec, kv_tokens: int, dtype: str = "bf16",
             kv_dtype: str | None = None, cal: Calibration = Calibration()) -> float:
-    """Decode is memory bound: every step reads all weights + all live KV."""
+    """Decode is memory bound: every step reads all weights + all live KV.
+
+    `cal.decode_overhead_ms` is the runtime's per-step cost on top of that floor
+    (HF eager adds tens of ms; an optimised server with CUDA graphs adds ~1-3).
+    """
     kv_bytes = model.kv_bytes(kv_tokens, kv_dtype or dtype)
     read = model.weight_bytes(dtype) + kv_bytes
-    return read / (gpu.hbm_bw * cal.bw_eff) * 1e3
+    return read / (gpu.hbm_bw * cal.bw_eff) * 1e3 + cal.decode_overhead_ms
 
 
 def prefill_ms(model: ModelSpec, gpu: GPUSpec, tokens: int,
