@@ -1,0 +1,99 @@
+{
+  "hf_id": "Qwen/Qwen2.5-7B-Instruct",
+  "gpu": "RTX 3090 Ti",
+  "spec": {
+    "layers": 28,
+    "kv_heads": 4,
+    "head_dim": 128,
+    "params": 7620000000.0
+  },
+  "runs": [
+    {
+      "attn": "sdpa",
+      "weight_bytes_measured": 15231233024,
+      "weight_bytes_predicted": 15240000000.0,
+      "config": {
+        "layers": 28,
+        "kv_heads": 4,
+        "head_dim": 128
+      },
+      "prefill": [
+        {
+          "tokens": 512,
+          "ms": 140.18,
+          "tok_per_s": 3652.4
+        },
+        {
+          "tokens": 1024,
+          "ms": 278.09,
+          "tok_per_s": 3682.3
+        },
+        {
+          "tokens": 2048,
+          "ms": 633.39,
+          "tok_per_s": 3233.4
+        },
+        {
+          "tokens": 4096,
+          "ms": 1675.33,
+          "tok_per_s": 2444.9
+        }
+      ],
+      "decode": [
+        {
+          "ctx_tokens": 0,
+          "tpot_ms": 52.429,
+          "tok_per_s": 19.1
+        },
+        {
+          "ctx_tokens": 2048,
+          "tpot_ms": 51.405,
+          "tok_per_s": 19.5
+        }
+      ],
+      "kv_bytes_per_token_measured": 57344.0,
+      "kv_bytes_per_token_predicted": 57344
+    },
+    {
+      "attn": "eager",
+      "weight_bytes_measured": 15231233024,
+      "weight_bytes_predicted": 15240000000.0,
+      "config": {
+        "layers": 28,
+        "kv_heads": 4,
+        "head_dim": 128
+      },
+      "prefill": [
+        {
+          "tokens": 512,
+          "ms": 132.6,
+          "tok_per_s": 3861.1
+        },
+        {
+          "tokens": 1024,
+          "ms": 253.84,
+          "tok_per_s": 4034.1
+        },
+        {
+          "tokens": 2048,
+          "ms": 540.92,
+          "tok_per_s": 3786.2
+        }
+      ],
+      "decode": [
+        {
+          "ctx_tokens": 0,
+          "tpot_ms": 49.456,
+          "tok_per_s": 20.2
+        },
+        {
+          "ctx_tokens": 2048,
+          "tpot_ms": 48.743,
+          "tok_per_s": 20.5
+        }
+      ],
+      "kv_bytes_per_token_measured": 57344.0,
+      "kv_bytes_per_token_predicted": 57344
+    }
+  ]
+}
