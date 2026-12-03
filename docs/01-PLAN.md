@@ -56,9 +56,9 @@ eviction rank = clamp(min(prefix_depth, 15) - min(freq-1, 3), 0, 15)
 
 **제외 (의도적)**
 - 다중 GPU, disaggregated prefill/decode — 장비 1대로 검증 불가
-- Vidur 시뮬레이터 — 공식 프로파일에 3090 Ti가 없어 프로파일링 비용이 5일 예산을 넘음
+- Vidur 시뮬레이터 — 공식 프로파일에 3090 Ti가 없어 새 장비 프로파일링 비용 대비 얻는 것이 적음
 - SGLang 비교 — 두 번째 엔진 튜닝은 결론을 바꾸지 않음
-- 학습(training) 메모리 실측 — 노트북 7번에서 회계 수식과 계산으로만 다룬다
+- 학습(training) 메모리 실측
 
 ## 6. 성공 기준
 

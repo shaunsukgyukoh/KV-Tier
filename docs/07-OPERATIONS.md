@@ -20,7 +20,7 @@ python -m kvtier.cli sweep --trace mooncake-conversation --limit 4000
 python -m kvtier.cli demand --trace mooncake-toolagent
 python -m kvtier.cli tier --model qwen3-8b --gpu rtx3090ti
 python -m kvtier.cli eval --limit 4000           # 전체 평가(13초) + 그림 10장
-python demo/run_demo.py --fast                   # 면접관용 데모
+python demo/run_demo.py --fast                   # 데모
 python mocktest/run_mocktest.py                  # 릴리스 게이트
 ```
 
@@ -266,6 +266,6 @@ Edge 경로가 다르면 `(Get-Command msedge).Source` 또는 Chrome으로 대�
 
 ## 7. 저장소 위생
 
-- 커밋: 코드, `results/`, `figures/`, `report/`, `notebooks/`, `docs/`
+- 커밋: 코드, `results/`, `figures/`, `report/`, `docs/`
 - 비커밋: `data/`(라이선스), `.venv*`, `__pycache__`, `*.part`
 - 푸시 전 반드시 `python mocktest/run_mocktest.py` → PASS

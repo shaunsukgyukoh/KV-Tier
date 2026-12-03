@@ -18,7 +18,6 @@
 | P5 실측 경로 | `replay.py`, `metrics.py` — vLLM 재생기와 Prometheus 파서 | 완료(서버 미연결) | 파서·요약 단위 테스트 |
 | P6 평가 | `cli.py eval` E1~E6 + 그림 10장 + `results/EVAL.md` | 완료 | 13초, 전 지표 생성 |
 | P7 문서 | `docs/01~07` + README | 완료 | mock test 문서 존재 검사 |
-| P8 교육 | `notebooks/01~07` 기술면접 실습 | 완료 | nbformat 검증 + 답안 셀 존재 검사 |
 | P9 포트폴리오 | `report/portfolio.html` → PDF, `demo/` | 완료 | mock test PDF 존재 검사 |
 | P10 게이트 | `mocktest/run_mocktest.py` 통과 후 push/merge | 완료 | 아래 §3 |
 
@@ -73,7 +72,7 @@
 ## 3. 작업 분해 규칙
 
 - 한 커밋 = 한 관심사. 코드와 결과 JSON은 같은 커밋에 넣는다(수치의 출처 추적).
-- `results/`와 `figures/`는 커밋한다(면접관이 실행 없이 볼 수 있어야 함). `data/`는 제외(라이선스).
+- `results/`와 `figures/`는 커밋한다(실행 없이 결과를 볼 수 있어야 함). `data/`는 제외(라이선스).
 - 브랜치: `feat/harness` → mock test 통과 → `main` 병합.
 
 ## 4. 일정 (원안 5일 대비 실제)

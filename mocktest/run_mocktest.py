@@ -1,7 +1,6 @@
 """Release gate. Nothing is pushed or merged until this prints PASS on every row.
 
     python mocktest/run_mocktest.py            # full gate
-    python mocktest/run_mocktest.py --fast     # skip the notebook execution step
 
 Each check is a function returning (ok, detail). Checks are independent: one
 failure does not hide the others, because knowing *everything* that is broken is
@@ -75,43 +74,6 @@ def check_docs() -> tuple[bool, str]:
     return True, f"{len(REQUIRED_DOCS)} docs + README"
 
 
-def check_notebooks_structure() -> tuple[bool, str]:
-    import nbformat
-    nbs = sorted((ROOT / "notebooks").glob("*.ipynb"))
-    if len(nbs) < 7:
-        return False, f"expected 7 notebooks, found {len(nbs)}"
-    bad = []
-    for nb_path in nbs:
-        nb = nbformat.read(nb_path, as_version=4)
-        tags = [t for c in nb.cells for t in c.metadata.get("tags", [])]
-        if "exercise" not in tags or "solution" not in tags or "test" not in tags:
-            bad.append(f"{nb_path.name}:{sorted(set(tags))}")
-    return not bad, "; ".join(bad) or f"{len(nbs)} notebooks with exercise/test/solution"
-
-
-def check_notebooks_run() -> tuple[bool, str]:
-    """Execute setup+solution cells, then the test cells. The answers must work."""
-    import nbformat
-    failures = []
-    for nb_path in sorted((ROOT / "notebooks").glob("*.ipynb")):
-        nb = nbformat.read(nb_path, as_version=4)
-        ns: dict = {"__name__": "__nb__"}
-        body, tests = [], []
-        for c in nb.cells:
-            if c.cell_type != "code":
-                continue
-            tags = c.metadata.get("tags", [])
-            if "setup" in tags or "solution" in tags:
-                body.append(c.source)
-            elif "test" in tags:
-                tests.append(c.source)
-        try:
-            for src in body + tests:
-                exec(compile(src, str(nb_path), "exec"), ns)
-        except Exception as exc:
-            failures.append(f"{nb_path.name}: {type(exc).__name__}: {exc}"[:160])
-    return not failures, "; ".join(failures) or "all notebook answers execute and pass"
-
 
 def check_demo() -> tuple[bool, str]:
     rc, out = _run([PY, "demo/run_demo.py", "--fast"], timeout=600)
@@ -136,23 +98,16 @@ CHECKS = [
     ("unit tests", check_unit_tests),
     ("eval results", check_eval_results),
     ("docs", check_docs),
-    ("notebook structure", check_notebooks_structure),
-    ("notebook answers", check_notebooks_run),
-    ("interviewer demo", check_demo),
+    ("demo", check_demo),
     ("portfolio pdf", check_portfolio),
 ]
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--fast", action="store_true", help="skip notebook execution")
-    args = ap.parse_args()
+    argparse.ArgumentParser(description=__doc__).parse_args()
 
     rows = []
     for name, fn in CHECKS:
-        if args.fast and name == "notebook answers":
-            rows.append((name, None, "skipped (--fast)", 0.0))
-            continue
         t0 = time.perf_counter()
         try:
             ok, detail = fn()

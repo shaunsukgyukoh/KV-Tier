@@ -14,3 +14,8 @@ __pycache__/
 
 # hardware measurement venv
 .venv-hw/
+
+# personal study material — kept locally, not published
+notebooks/
+interview/
+tools/

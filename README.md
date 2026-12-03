@@ -9,7 +9,7 @@
 ```powershell
 pip install -r requirements.txt
 python -m kvtier.cli eval --calibrated   # 전체 평가 (13초, GPU 불필요) → results/ + figures/
-python demo/run_demo.py --fast           # 면접관용 1분 데모
+python demo/run_demo.py --fast           # 1분 데모
 ```
 
 ## 3분 요약
@@ -142,14 +142,11 @@ SK hynix는 SC26에서 "KV Cache Offloading over CXL"(곧 쓸 KV는 HBM·DRAM, �
 ```
 kvtier/           kvcalc(바이트 산수) traces(로더) sim(2계층 캐시) tier(TTFT/TPOT 모델)
                   metrics(서빙 지표) replay(vLLM 재생) plots(그림) cli(엔트리포인트)
-notebooks/        b01~b16: 비전공자용 14일 기초 과정, 01~07: 프로젝트 심화 실습 — 설명 → 직접 코딩 → 자동 채점 → 답안
-interview/        14일 학습 계획(README) + 면접 Q&A 155개 (AI 기초 55, 프로젝트 기초 50, 심화 50)
-demo/             면접관용 데모 (GPU 불필요, 60초)
+demo/             데모 (GPU 불필요, 60초)
 docs/             기획서·아키텍처·개발계획·체크리스트·목테스트·결정사항·운영가이드
-mocktest/         릴리스 게이트 8종 (통과 전 push/merge 금지)
+mocktest/         릴리스 게이트 (통과 전 push/merge 금지)
 results/          평가 산출물 (JSON + EVAL.md), figures/ 그림 10장
 report/           포트폴리오 (HTML/PDF)
-tools/            노트북 빌더
 ```
 
 ## 명령어
@@ -165,8 +162,6 @@ python -m kvtier.cli calibrate --hf Qwen/Qwen3-8B        # GPU 실측 → 보정
 python -m kvtier.cli kvexp --hf Qwen/Qwen3-8B            # 실제 KV 텐서 2계층 실측 (CUDA 필요)
 python -m kvtier.cli bench --trace mooncake-toolagent --scale 0.25   # vLLM 실측 (서버 필요)
 python mocktest/run_mocktest.py                          # 릴리스 게이트
-python tools/build_notebooks.py                          # 노트북 재생성
-python tools/build_basics.py                             # 기초 과정 노트북(b01~b16) 재생성
 ```
 
 ## 한계 (먼저 밝힌다)

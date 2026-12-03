@@ -100,27 +100,13 @@ rank = clamp(min(depth,15) - min(freq-1,3), 0, 15)   # 클수록 먼저 축출
 - [x] 평가 파이프라인 `cli.py eval` — E1~E6, 그림 10장, `results/EVAL.md`
 - [x] 단위 테스트 18개 (시뮬레이터 불변식 포함)
 - [x] 문서 7종 (기획·아키텍처·개발계획·체크리스트·목테스트·결정사항·운영)
-- [x] 기술면접 실습 노트북 7종 (실습 + 자동 채점 + 답안)
-- [x] 면접관용 데모 (`demo/run_demo.py`, 60초, GPU 불필요)
+- [x] 데모 (`demo/run_demo.py`, 60초, GPU 불필요)
 - [x] 포트폴리오 PDF (`report/KV-Tier-Portfolio.pdf`)
-- [x] 릴리스 게이트 (`mocktest/run_mocktest.py`, 8종 검사)
+- [x] 릴리스 게이트 (`mocktest/run_mocktest.py`)
 - [x] GPU 실측 보정 (`kvtier calibrate`) → `flops_eff`/`bw_eff`/링크 대역폭 측정값 반영
 - [x] 메커니즘 실측 (`kvexp`, 실제 KV 텐서 2계층)
 - [x] vLLM 서빙 실측 (WSL2, prefix on/off + KV 용량 2수준)
 - [x] 태그 `v1.0`
-- [ ] 지원서 제출
-
-## 학습 로드맵 (노트북)
-
-| # | 주제 | 핵심 실습 |
-|---|---|---|
-| 01 | KV 캐시 바이트 계산 | bytes/token 공식, GQA 절감, 동시 수용 요청 수 |
-| 02 | Prefix 캐시 시뮬레이터 | 접두사 연속 히트 계산, LRU 직접 구현, reuse-value rank |
-| 03 | Prefill/Decode와 Roofline | TPOT 하한, arithmetic intensity, 재계산 vs 복원 |
-| 04 | 실제 trace 분석 | 재사용 상한, 동시 KV 수요, 무릎점 탐색 |
-| 05 | 메모리 계층 배치 | break-even 이진탐색, TTFT 예측, GDSF식 배치 점수 |
-| 06 | 서빙 지표와 SLO | TTFT/TPOT/goodput, Prometheus 구간 증분, 배치 sweep |
-| 07 | 양자화·PEFT 메모리 | 학습 메모리 16 B/param 회계, LoRA/QLoRA, INT4 TPOT 효과 |
 
 ## 오픈 이슈
 
@@ -136,7 +122,7 @@ rank = clamp(min(depth,15) - min(freq-1,3), 0, 15)   # 클수록 먼저 축출
 | O-06 | Notion 자동 반영 불가 | 커넥터 연결 시 자동화 |
 | O-07 | 에이전트 trace(LMCache/TraceLab) 미연동 | `traces.SOURCES`에 HF 데이터셋 추가 |
 
-## 면접 준비 핵심 문답 (요약)
+## 핵심 논점 (요약)
 
 - **KV 크기 공식**: `2 × L × H_kv × d_head × dtype × 토큰수`. GQA로 H_kv가 작아져 Qwen3-8B는 4배 절감.
 - **prefill vs decode**: GEMM/compute-bound vs GEMV/memory-bound. 후자가 TPOT을 지배.

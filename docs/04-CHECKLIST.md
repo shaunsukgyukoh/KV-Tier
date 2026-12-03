@@ -59,19 +59,11 @@
 - [x] 한계(Threats to validity) 절이 결과 절과 같은 비중
 - [x] Notion 정리본 (`docs/NOTION.md`)
 
-## F. 교육용 노트북
-
-- [x] 7개 주제, 각 노트북에 "무엇을 왜 만들었나 → 개념 → 직접 코딩(TODO) → 자동 채점 → 답안지" 구조
-- [x] 비전공자 기준 용어 설명, 수식은 산수로 분해
-- [x] `nbformat`으로 전부 열림, 각 노트북에 답안 셀 존재
-- [x] 정답 코드가 실제 `kvtier` 결과와 일치하는지 자동 검증(`mocktest`)
-
-## G. 포트폴리오 / 제출
+## F. 포트폴리오
 
 - [x] `report/portfolio.html` → `report/KV-Tier-Portfolio.pdf`
-- [x] 면접관용 데모 (`demo/run_demo.py`, 60초 내, GPU 불필요)
+- [x] 데모 (`demo/run_demo.py`, 60초 내, GPU 불필요)
 - [x] 데모 실행 결과 스크린샷 또는 콘솔 출력 예시 포함
-- [ ] 지원서에 저장소 링크 + PDF 첨부
 
 ## H. 릴리스 게이트
 

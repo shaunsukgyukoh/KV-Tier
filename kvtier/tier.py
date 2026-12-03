@@ -1,6 +1,6 @@
 """Analytic memory-tier model: turn cache hits into TTFT / TPOT / SLO numbers.
 
-The model is deliberately small enough to argue about in an interview:
+The model is deliberately small enough to check by hand:
 
   TTFT  = queue + recompute(miss tokens) + restore(hit tokens from tier L)
   TPOT  = (weights + KV read per step) / device bandwidth

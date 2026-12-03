@@ -1,4 +1,4 @@
-# Offline analysis, simulation, figures, notebooks, gate. No GPU needed.
+# Offline analysis, simulation, figures, gate. No GPU needed.
 numpy>=1.24
 matplotlib>=3.7
 pytest>=7.4

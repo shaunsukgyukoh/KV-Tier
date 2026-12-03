@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ko">
 <head>
 <meta charset="utf-8">
@@ -19,14 +19,14 @@
   html{ background:var(--paper); }
   body{
     margin:0; background:var(--paper); color:var(--ink);
-    font-family:"Noto Serif KR","Noto Serif CJK KR","Nanum Myeongjo",Georgia,"Batang","Malgun Gothic",serif;
+    font-family:Arial,"Malgun Gothic","맑은 고딕",sans-serif;
     font-size:10.2pt; line-height:1.62;
     -webkit-font-smoothing:antialiased;
   }
   .sheet{ max-width:185mm; margin:0 auto; padding:0 2mm; }
   .page-break{ break-before:page; }
 
-  h1,h2,h3,.kicker,.num,th,.mono{ font-family:"Malgun Gothic","Noto Sans KR","Noto Sans CJK KR",-apple-system,Segoe UI,sans-serif; }
+  h1,h2,h3,.kicker,.num,th,.mono{ font-family:Arial,"Malgun Gothic","맑은 고딕",sans-serif; }
 
   /* ---------- 표지 ---------- */
   .cover{ padding-top:9mm; }
@@ -42,7 +42,7 @@
     float:right; margin:1mm 0 3mm 5mm; width:31mm; height:31mm; border:1.6px solid var(--accent);
     color:var(--accent); border-radius:50%; display:flex; align-items:center; justify-content:center;
     text-align:center; font-size:7.4pt; line-height:1.28; letter-spacing:.04em;
-    transform:rotate(-7deg); opacity:.82; font-family:"Malgun Gothic",sans-serif;
+    transform:rotate(-7deg); opacity:.82; font-family:Arial,"Malgun Gothic","맑은 고딕",sans-serif;
   }
 
   /* ---------- 공통 ---------- */
@@ -55,7 +55,7 @@
   li{ margin-bottom:1.1mm; }
   strong{ font-weight:700; }
   em.q{ font-style:italic; color:var(--ink-soft); }
-  code,.mono{ font-family:Consolas,"Courier New",monospace; font-size:8.6pt; }
+  code,.mono{ font-family:Arial,"Malgun Gothic","맑은 고딕",sans-serif; font-size:8.6pt; }
   code{ background:#f1ece3; padding:.4mm 1mm; border-radius:1.5px; }
   a{ color:var(--blue); text-decoration:none; }
 
@@ -69,14 +69,14 @@
   th{ text-align:left; font-size:8.2pt; letter-spacing:.04em; color:var(--ink-soft);
       border-bottom:1.1px solid var(--ink); padding:1.4mm 2mm 1.4mm 0; font-weight:600; }
   td{ border-bottom:.6px solid var(--rule); padding:1.5mm 2mm 1.5mm 0; vertical-align:top; }
-  td.n,th.n{ text-align:right; font-family:Consolas,monospace; font-size:8.8pt; white-space:nowrap; }
+  td.n,th.n{ text-align:right; font-family:Arial,"Malgun Gothic","맑은 고딕",sans-serif; font-variant-numeric:tabular-nums; font-size:8.8pt; white-space:nowrap; }
   tr.hi td{ background:#f4efe6; font-weight:700; }
 
   .numbers{ display:grid; grid-template-columns:repeat(4,1fr); gap:0; margin:5mm 0 3mm;
             border-top:1.4px solid var(--ink); border-bottom:1.4px solid var(--ink); }
   .numbers div{ padding:3mm 3mm 3mm 0; border-right:.6px solid var(--rule); }
   .numbers div:last-child{ border-right:0; }
-  .numbers .v{ font-family:Consolas,monospace; font-size:15pt; line-height:1.1; color:var(--ink); }
+  .numbers .v{ font-family:Arial,"Malgun Gothic","맑은 고딕",sans-serif; font-size:15pt; line-height:1.1; color:var(--ink); }
   .numbers .k{ font-size:7.8pt; color:var(--ink-soft); margin-top:1.2mm; letter-spacing:.02em; }
 
   figure{ margin:3mm 0 4mm; }
@@ -648,11 +648,11 @@
   <table>
     <tr><th style="width:26%">결정</th><th style="width:37%">대안</th><th>근거</th></tr>
     <tr><td>시뮬레이터를 직접 구현</td><td>Vidur(MLSys'24) 사용</td>
-        <td>Vidur 공식 프로파일에 3090 Ti가 없어 프로파일링 비용이 일정 예산을 초과. 필요한 것은
+        <td>Vidur 공식 프로파일에 3090 Ti가 없어 새 장비 프로파일링이 필요. 필요한 것은
             블록 단위 prefix 재사용 + 2계층 배치뿐이라 300줄로 충분</td></tr>
     <tr><td>GPU 독립 경로를 먼저 완성</td><td>vLLM 설치 후 실측부터</td>
         <td>설치 리스크가 산출물 전체를 막는 구조는 나쁘다. 실제로 vLLM은 Windows 미지원이었고,
-            보정은 torch 마이크로벤치 + HF 모델로 당일 끝났다</td></tr>
+            보정은 torch 마이크로벤치 + HF 모델로 충분했다</td></tr>
     <tr><td>자체 replayer</td><td><code>vllm bench serve</code></td>
         <td>hash_ids → 동일 토큰 블록 매핑으로 <b>prefix 공유 구조를 보존</b>해야 하고, 도착 시각 재생도 필요</td></tr>
   </table>
@@ -661,10 +661,8 @@
   <ul>
     <li><strong>모든 모듈이 자기 검증을 들고 있다</strong> — 각 모듈의 <code>demo()</code>가 assert 묶음이고
       pytest가 그대로 실행합니다. 테스트 18개가 접두사 연속성, 블록 단위성, 계층 회복, 정책 비열화를 고정합니다.</li>
-    <li><strong>릴리스 게이트</strong> — 의존성·테스트·평가 산출물·문서·노트북 답안 실행·데모·PDF 8종 검사를
+    <li><strong>릴리스 게이트</strong> — 의존성·테스트·평가 산출물·문서·데모·PDF 검사를
       통과하지 않으면 push/merge를 하지 않습니다.</li>
-    <li><strong>교육 자료도 테스트 대상</strong> — 실습 노트북 23종의 답안 셀을 jupyter 없이
-      <code>nbformat</code>으로 읽어 실행하고 채점 셀까지 통과시킵니다.</li>
   </ul>
 
   <div class="foot"><span>KV-Tier · 8 / 9</span><span>그림과 판단</span></div>
@@ -680,7 +678,7 @@
 git clone https://github.com/shaunsukgyukoh/KV-Tier && cd KV-Tier
 pip install -r requirements.txt
 
-<span class="c"># 2) 면접관용 데모 — 네트워크 없이 60초 안에 끝납니다</span>
+<span class="c"># 2) 데모 — 네트워크 없이 60초 안에 끝납니다</span>
 python demo/run_demo.py --fast
 
 <span class="c"># 3) 전체 평가 — 실제 Mooncake trace를 받아 13초 만에 모든 수치와 그림을 재생성</span>
@@ -720,7 +718,7 @@ GEMM 82.0 TFLOPS, link 11.48 GB/s</span>
   GPU + host DRAM (8x)   tiered hit 94.51%  TTFT p50  260 ms  SLO 100.0%  [model-predicted]
 <span class="k">KV-Tier demo complete in 0.8s</span></pre>
 
-  <p>게이트도 직접 돌려볼 수 있습니다. <code>python mocktest/run_mocktest.py</code> 는 8종 검사를
+  <p>게이트도 직접 돌려볼 수 있습니다. <code>python mocktest/run_mocktest.py</code> 는 모든 검사를
   표로 출력하고, 하나라도 실패하면 종료 코드 1을 반환합니다.</p>
 
   <h3>같이 보시면 좋은 것</h3>
@@ -733,7 +731,6 @@ GEMM 82.0 TFLOPS, link 11.48 GB/s</span>
         <code>results/kvexp_orin_sweep.json</code></td></tr>
     <tr><td>설계 의도와 트레이드오프</td><td><code>docs/02-ARCHITECTURE.md</code> · <code>docs/06-DECISIONS.md</code></td></tr>
     <tr><td>하드웨어 실측 절차</td><td><code>docs/07-OPERATIONS.md</code> §3 (vLLM 기동 플래그, §3.4 Jetson Orin 절차 포함)</td></tr>
-    <tr><td>기술 학습 자료</td><td><code>notebooks/b01~b16</code>(기초 과정) · <code>notebooks/01~07</code>(심화) — 설명 → 직접 구현 → 자동 채점 → 답안</td></tr>
   </table>
 
   <h3>다음에 할 일</h3>

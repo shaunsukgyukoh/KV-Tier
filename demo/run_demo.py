@@ -1,4 +1,4 @@
-"""Interviewer demo: one command, no GPU, under a minute.
+"""Demo: one command, no GPU, under a minute.
 
     python demo/run_demo.py          # full (downloads a real trace if missing)
     python demo/run_demo.py --fast   # synthetic workload only, no network
