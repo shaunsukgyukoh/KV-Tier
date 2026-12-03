@@ -447,6 +447,11 @@ def cmd_kvexp(args) -> int:
     plots.fig_kvexp(rows, fig,
                     f"{spec.name} on {args.hf.split('/')[-1]}, {tr.name}: "
                     f"measured TTFT by cache tier")
+    if len(payload.get("sweep_gib", [])) > 1:
+        sfig = FIGURES / f"{Path(args.out).stem}_capacity.png"
+        plots.fig_kvexp_sweep(payload, sfig, f"{spec.name} on {args.hf.split('/')[-1]}, "
+                              f"{tr.name}: measured reuse and TTFT vs KV capacity")
+        print(f"wrote {sfig}")
     print(f"\nwrote {RESULTS / args.out} and {fig}")
     for r in rows[1:]:
         if "ttft_p50_speedup_vs_no_cache" in r:
