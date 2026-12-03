@@ -118,6 +118,49 @@
   죽는다. 그리고 GPU를 쥔 엔진을 SIGKILL하면 WSL 세션이 통째로 끊긴다(`ERROR_NETNAME_DELETED`).
   그래서 구성 전환은 `wsl --shutdown`으로 한다.
 
+## D-14. 읽기 대역폭은 모델링하는 접근 패턴(디코드 GEMV)으로, 지속 부하에서 잰다
+
+- **맥락**: Jetson AGX Orin(16 SM, LPDDR5 204.8 GB/s)에서 기존 `measure_read_bandwidth`
+  (2 GiB 1-D `sum`→스칼라)가 **70 GB/s**를 냈다. 같은 버퍼를 디코드 모양 GEMV로 읽으면 161 GB/s,
+  `sum`도 워밍업을 길게 주면 98.5 GB/s. 같은 장비에서 커널 선택과 측정 길이만으로 2.3배가 갈렸다.
+  3090 Ti(84 SM)에서는 같은 `sum`이 스펙의 93%를 냈기 때문에 드러나지 않았던 문제다.
+- **원인 두 개**: (1) 스칼라 리덕션은 SM 16개로는 LPDDR5를 포화시키지 못한다 — 프록시 오차가 **장비마다
+  다르다**. (2) 짧은 측정은 EMC(메모리 클럭) DVFS에 진다. `jetson_clocks` 전 GEMM도 16.4 → 후 21.4 TFLOPS.
+- **결정**: `bw_eff`가 쓰이는 식은 하나, `tpot = (weights + KV) / (hbm_bw · bw_eff)` — 디코드다.
+  디코드는 가중치를 `nn.Linear`의 GEMV로 읽는다. 그래서 정식 측정을 **`F.linear(x[1,k], W[n,k])`,
+  bf16, 2 GiB, 워밍업 20 · 반복 100 · 3라운드의 중앙값**으로 바꾸고 프로토콜을 페이로드
+  (`read_protocol`)에 남긴다. 기존 `sum` 값은 `read_gbps_sum`, 복사는 `copy_gbps`로 함께 기록해
+  방법 변경을 감사할 수 있게 한다.
+- **측정값 (Orin, clocks pinned)**: GEMV **153.0 GB/s (bw_eff 0.747)**, sum 98.8, copy 168.5.
+  실제 Qwen2.5-7B 디코드(ctx 0)는 93.4 ms = 유효 163 GB/s로, 마이크로벤치가 실제 레이어 모양보다
+  6% 보수적이다. W의 방향(`u@W[k,n]`은 161, `F.linear`는 123~153)에 따라 수치가 달라지므로
+  **모델이 실제로 쓰는 방향**을 고정했다.
+- **3090 Ti**: 커밋된 `calibration.json`(937 GB/s, sum 기준)은 건드리지 않는다. 같은 커널로 재측정해
+  차이가 의미 있으면 그쪽에서 전체 그림을 재생성한다.
+- **교훈**: 1 TB/s 이산 GPU를 포화시키는 마이크로벤치가 16-SM 통합 GPU를 2.3배 과소평가할 수 있다.
+  **모델링하는 접근 패턴으로 재라.**
+- **주의 — 하한 비율은 동어반복이다**: 두 장비의 TPOT 하한 비(바이트/대역폭)는 정의상 대역폭 비다.
+  검증이 되는 것은 **측정 TPOT 대 예측 하한**이다. 3090 Ti는 113 ms vs 하한 17.4 ms(런타임 지배),
+  Orin은 93.4 ms vs 하한 99.6 ms(**대역폭 지배** — HF eager의 파이썬 디스패치가 100 ms 하한 뒤에
+  숨는다). 같은 런타임이 장비에 따라 반대 영역에 놓인다는 것이 두 번째 점이 주는 정보다.
+
+## D-15. JetPack 5에서는 스택이 아니라 모델을 바꾼다 (Qwen3 → Qwen2.5)
+
+- **맥락**: JetPack 5.1(L4T R35.2.1)의 CUDA torch는 NVIDIA의 cp38 휠(2.0.0+nv23.05)뿐이다
+  (Jetson AI Lab 인덱스는 JP6/SBSA만 남음). Python 3.8 → transformers ≤ 4.46.3 → **Qwen3 미지원**
+  (4.51+, Python ≥ 3.9 필요). 또한 4.46은 torch < 2.1.1에서 SDPA를 거부한다.
+- **대안과 기각 이유**: (a) JetPack 6 재플래시 — 파괴적이고 사용자의 손과 호스트 PC가 필요하며, 얻는 것은
+  vLLM인데 Orin의 기여(대역폭·용량·통합 메모리·NVMe)는 vLLM이 필요 없다. 보류. (b) Qwen2 클래스에
+  q_norm/k_norm을 덧댄 shim — 모델 레벨 검증의 가치는 **순정 모델 코드가 만든 KV 바이트가 공식과
+  일치하는 것**인데, shim이면 우리 코드를 우리 공식과 비교하는 순환이 된다. (c) torch 소스 빌드 — 수 시간.
+- **결정**: 4.46이 지원하는 **Qwen2.5-7B-Instruct**(같은 체급, GQA)를 쓰고, `kvcalc.MODELS`의 형상은
+  체크포인트의 `config.json`에서 읽고 파라미터 수는 그 형상에서 유도했다(QKV bias, 7B는 lm_head 분리).
+  결과: 가중치 **15,231,233,024 B**, KV **57,344 B/token** — 둘 다 오차 0.
+- **남는 제약**: 어텐션이 eager다. KV 바이트와 ctx 0 TPOT에는 영향이 없지만, 긴 prefill(2K/4K에서
+  예측 대비 −26%/−37%)과 긴 문맥 TPOT(ctx 8192에서 239 ms)은 eager의 어텐션 행렬 실체화 비용이
+  섞여 있어 **장비 비교에 쓰지 않는다**(O-12). 환경 처리: openblas는 Ubuntu deb에서 venv로 추출(sudo 없음),
+  `transformers`의 `dtype`/`torch_dtype`, 레거시 튜플 캐시는 버전 분기로 흡수.
+
 ## D-09. 문서는 한국어, 코드와 주석은 영어
 
 - **근거**: 독자는 한국 기업 면접관이고, 코드는 공개 저장소에서 제3자가 읽는다. 둘을 섞으면 둘 다 나빠진다.
@@ -132,6 +175,8 @@
 | ~~O-02~~ | ~~GPU 보정 미수행~~ | — | **완료 2026-12-02**: `results/calibration.json`, 오차표, `figures/calibration.png` | — |
 | ~~O-02b~~ | ~~vLLM 서빙 실측 미수행~~ | — | **완료 2026-12-02**: WSL2 + vLLM 0.31.0, prefix on/off와 KV 용량 2수준 측정 (`results/vllm_summary.json`) | — |
 | O-10 | vLLM에서 KV offload·KV 4.5 GiB 측정 불가 (WSL 한계: pinned memory 미제공, WDDM 메모리 상한) | 엔진 레벨 offload 거동 미검증 | 호스트 계층은 `kvexp`로 측정, 한계를 문서에 명시 | 리눅스 네이티브 장비 또는 WSL이 pinned memory를 지원할 때 재시도 |
+| O-12 | Orin 측정이 eager 어텐션 (JP5: torch 2.0 + transformers 4.46은 SDPA 거부) | 긴 prefill·긴 문맥 TPOT 절대값이 장비 비교 불가 | KV 바이트·가중치·ctx 0 TPOT만 장비 비교에 사용, `attn_implementation` 기록 | JetPack 6 전환 시 SDPA로 재측정 |
+| O-13 | Orin에서 GPU 상주 KV 32 GiB 불가 (가용 46.5 GiB − 가중치 14.2 − eager prefill 활성화 ~10) | GPU 단독 스윕 상한 16 GiB | 32 GiB 지점은 GPU 2 GiB + NVMe 32 GiB로 측정 | 데스크톱 로그아웃 또는 SDPA로 활성화를 줄인 뒤 재시도 |
 | O-11 | vLLM 측정이 eager 모드 (inductor 캐시 충돌 회피) | TPOT 절대값이 보수적 | 모든 구성에 동일 적용, 비율로 해석 | 캐시 문제 해결 후 compile 모드로 재측정해 두 값 병기 |
 | O-03 | Ampere FP8 KV 지원 불확실 | 용량 2배 실측 불가 | 분석식만 사용 | 3090 Ti에서 `--kv-cache-dtype fp8` 실행 결과 기록 |
 | O-08 | HF eager 디코드 오버헤드 95.7 ms/token | TPOT 절대값을 서빙 스택 수치로 읽으면 안 됨 | `decode_overhead_ms`로 분리, 기본 미적용 | vLLM 실측으로 해당 런타임의 오버헤드 측정 |

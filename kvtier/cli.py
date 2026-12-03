@@ -346,6 +346,10 @@ def cmd_calibrate(args) -> int:
     model, gpu = MODELS[args.model], GPUS[args.gpu]
     payload = hwbench.run(args.gpu, args.hf, args.model, RESULTS / args.out,
                           args.prefill_max, args.ctx_max)
+    # A non-default --out (e.g. calibration_orin.json) must not overwrite the
+    # committed figures/report of the active calibration: suffix them instead.
+    tag = "" if args.out == "calibration.json" else "_" + Path(args.out).stem.replace(
+        "calibration_", "")
 
     print(f"\nGPU: {payload['gpu_name_measured']}  ({payload['host']})")
     print(f"  read bandwidth   {payload['read_gbps']:>8.1f} GB/s   "
@@ -362,7 +366,7 @@ def cmd_calibrate(args) -> int:
         for r in chunks:
             print(f"    {r['chunk_bytes'] / 1024:>9.0f} KiB  {r['gbps']:>6.2f} GB/s"
                   f"  ({r['gbps'] / payload['link_gbps'] * 100:>3.0f}% of peak)")
-        plots.fig_link_chunks(chunks, FIGURES / "link_chunks.png", payload["link_gbps"],
+        plots.fig_link_chunks(chunks, FIGURES / f"link_chunks{tag}.png", payload["link_gbps"],
                               f"KV restore bandwidth vs transfer size "
                               f"({payload['gpu_name_measured']}, measured)")
 
@@ -402,12 +406,12 @@ def cmd_calibrate(args) -> int:
                        tier.tpot_ms(model, gpu, d["ctx_tokens"], cal=fitted),
                        d["tpot_ms"]) for d in m["decode"]]
         plots.fig_calibration(prefill_pts, decode_pts,
-                              FIGURES / "calibration.png",
+                              FIGURES / f"calibration{tag}.png",
                               f"{args.hf} on {payload['gpu_name_measured']}: "
                               f"model vs measured")
-        print(f"  figure -> {FIGURES}\\calibration.png")
+        print(f"  figure -> {FIGURES / f'calibration{tag}.png'}")
 
-    _write("calibration_report.json", {"payload_path": "results/calibration.json",
+    _write(f"calibration_report{tag}.json", {"payload_path": f"results/{args.out}",
                                        "comparison": [{"quantity": n, "assumed": p,
                                                        "measured": q} for n, p, q in rows]})
     print(f"\nwrote {RESULTS / args.out}" + ("  —  now run: python -m kvtier.cli "
@@ -428,7 +432,10 @@ def cmd_kvexp(args) -> int:
           f"({spec.block_bytes(args.block) / (1024 ** 2):.0f} MiB of KV each)")
     payload = kvexp.run(args.hf, spec, tr, args.block, args.limit, args.gpu_gib,
                         args.host_gib, out_path=RESULTS / args.out,
-                        max_tokens=args.max_tokens)
+                        max_tokens=args.max_tokens, l2=args.l2,
+                        disk_dir=Path(args.disk_dir) if args.disk_dir else None,
+                        sweep_gib=tuple(float(x) for x in args.sweep.split(",") if x),
+                        nvme_gib=args.nvme_gib)
 
     rows = payload["configs"]
     base = next((r for r in rows if r["config"] == "no prefix cache"), rows[0])
@@ -440,6 +447,11 @@ def cmd_kvexp(args) -> int:
     plots.fig_kvexp(rows, fig,
                     f"{spec.name} on {args.hf.split('/')[-1]}, {tr.name}: "
                     f"measured TTFT by cache tier")
+    if len(payload.get("sweep_gib", [])) > 1:
+        sfig = FIGURES / f"{Path(args.out).stem}_capacity.png"
+        plots.fig_kvexp_sweep(payload, sfig, f"{spec.name} on {args.hf.split('/')[-1]}, "
+                              f"{tr.name}: measured reuse and TTFT vs KV capacity")
+        print(f"wrote {sfig}")
     print(f"\nwrote {RESULTS / args.out} and {fig}")
     for r in rows[1:]:
         if "ttft_p50_speedup_vs_no_cache" in r:
@@ -577,7 +589,17 @@ def build_parser() -> argparse.ArgumentParser:
                     help="cap on prompt tokens per request (24 GB cannot prefill a "
                          "100K-token request from this trace)")
     kx.add_argument("--gpu-gib", type=float, default=3.0)
-    kx.add_argument("--host-gib", type=float, default=12.0)
+    kx.add_argument("--host-gib", type=float, default=12.0,
+                    help="second-tier capacity (pinned host or NVMe)")
+    kx.add_argument("--l2", default="host", choices=("host", "nvme", "both"),
+                    help="second tier: pinned host memory, files on NVMe, or both")
+    kx.add_argument("--nvme-gib", type=float, default=None,
+                    help="NVMe tier capacity when it differs from --host-gib (it does not "
+                         "use the unified pool, so it can exceed it)")
+    kx.add_argument("--disk-dir", default="",
+                    help="spill directory for --l2 nvme (default data/kvspill)")
+    kx.add_argument("--sweep", default="",
+                    help="extra GPU-only capacities in GiB, e.g. 2,8,16,32")
     kx.add_argument("--out", default="kvexp.json")
     kx.set_defaults(func=cmd_kvexp)
 

@@ -52,17 +52,43 @@ def _timed(fn, warmup: int = 3, iters: int = 10) -> float:
     return times[len(times) // 2]
 
 
-def measure_read_bandwidth(size_bytes: int = 2 * 1024**3) -> dict:
-    """Decode reads weights + KV every step, so read bandwidth is the TPOT floor."""
+READ_PROTOCOL = {"buffer_bytes": 2 * 1024**3, "k": 4096, "dtype": "bfloat16",
+                 "warmup": 20, "iters": 100, "rounds": 3}
+
+
+def measure_read_bandwidth(size_bytes: int = READ_PROTOCOL["buffer_bytes"],
+                           k: int = READ_PROTOCOL["k"]) -> dict:
+    """Decode reads weights + KV every step, so read bandwidth is the TPOT floor.
+
+    Measured with the access pattern decode actually has (D-14): F.linear of one
+    token against a [out, in] weight, as an nn.Linear does. A sustained protocol
+    (many warm-ups, several rounds, median of rounds) keeps memory-clock DVFS on
+    integrated parts from depressing a short run.
+    """
     torch = _torch()
-    n = size_bytes // 2
-    x = torch.empty(n, dtype=torch.float16, device="cuda").normal_()
+    import torch.nn.functional as F
+    p = READ_PROTOCOL
+    n = size_bytes // 2 // k
+    w = torch.empty((n, k), dtype=torch.bfloat16, device="cuda").normal_()
+    x = torch.randn((1, k), dtype=torch.bfloat16, device="cuda")
+    rounds = sorted(_timed(lambda: F.linear(x, w), warmup=p["warmup"], iters=p["iters"])
+                    for _ in range(p["rounds"]))
+    secs = rounds[len(rounds) // 2]
+    nbytes = n * k * 2
+    return {"bytes": nbytes, "seconds": secs, "gbps": nbytes / secs / 1e9,
+            "rounds_gbps": [round(nbytes / r / 1e9, 1) for r in rounds]}
+
+
+def measure_read_bandwidth_sum(size_bytes: int = READ_PROTOCOL["buffer_bytes"]) -> dict:
+    """The pre-D-14 method (1-D sum to a scalar), kept as a secondary field so the
+    method change is auditable. Same sustained protocol as the GEMV."""
+    torch = _torch()
+    p = READ_PROTOCOL
+    x = torch.empty(size_bytes // 2, dtype=torch.float16, device="cuda").normal_()
     out = torch.empty((), dtype=torch.float32, device="cuda")
-
-    def read():
-        torch.sum(x, dim=0, dtype=torch.float32, out=out)
-
-    secs = _timed(read)
+    rounds = sorted(_timed(lambda: torch.sum(x, dim=0, dtype=torch.float32, out=out),
+                           warmup=p["warmup"], iters=p["iters"]) for _ in range(p["rounds"]))
+    secs = rounds[len(rounds) // 2]
     return {"bytes": size_bytes, "seconds": secs, "gbps": size_bytes / secs / 1e9}
 
 
@@ -110,6 +136,8 @@ class Calibration:
     bw_eff: float = 0.0
     flops_eff: float = 0.0
     read_gbps: float = 0.0
+    read_gbps_sum: float = 0.0
+    read_protocol: str = ""
     copy_gbps: float = 0.0
     gemm_tflops: float = 0.0
     link_gbps: float = 0.0
@@ -126,6 +154,7 @@ def microbenchmarks(gpu_key: str = "rtx3090ti") -> Calibration:
     torch = _torch()
     spec = GPUS[gpu_key]
     read = measure_read_bandwidth()
+    read_sum = measure_read_bandwidth_sum()
     copy = measure_copy_bandwidth()
     gemm = measure_gemm()
     pcie = measure_pcie()
@@ -135,6 +164,9 @@ def microbenchmarks(gpu_key: str = "rtx3090ti") -> Calibration:
         bw_eff=round(read["gbps"] * 1e9 / spec.hbm_bw, 4),
         flops_eff=round(gemm["tflops"] * 1e12 / spec.dense_fp16_flops, 4),
         read_gbps=round(read["gbps"], 1),
+        read_gbps_sum=round(read_sum["gbps"], 1),
+        read_protocol=json.dumps({**READ_PROTOCOL, "kernel": "F.linear x[1,k] @ W[n,k]^T",
+                                  "rounds_gbps": read["rounds_gbps"]}),
         copy_gbps=round(copy["gbps"], 1),
         gemm_tflops=round(gemm["tflops"], 1),
         link_gbps=round(pcie["peak_gbps"], 2),
@@ -165,6 +197,28 @@ def _kv_bytes_from_cache(cache) -> float:
     return float(sum(t.numel() * t.element_size() for t in tensors if t is not None))
 
 
+def load_hf_model(hf_id: str, dtype: str = "bfloat16"):
+    """Load a checkpoint on the GPU across transformers versions. Returns (model, attn).
+
+    SDPA is preferred. transformers refuses SDPA on torch < 2.1.1 (JetPack 5 ships
+    2.0), so there it falls back to eager attention and says so in the result.
+    """
+    torch = _torch()
+    import transformers
+    from transformers import AutoModelForCausalLM
+    # v5 renamed torch_dtype -> dtype; older versions silently ignore `dtype` and load fp32
+    dkw = "dtype" if int(transformers.__version__.split(".")[0]) >= 5 else "torch_dtype"
+    kw = {"device_map": "cuda", dkw: getattr(torch, dtype)}
+    try:
+        model = AutoModelForCausalLM.from_pretrained(hf_id, attn_implementation="sdpa", **kw)
+        attn = "sdpa"
+    except ImportError:
+        model = AutoModelForCausalLM.from_pretrained(hf_id, attn_implementation="eager", **kw)
+        attn = "eager"
+    model.eval()
+    return model, attn
+
+
 def measure_model(hf_id: str, spec: ModelSpec, seq_lens=(512, 1024, 2048, 4096),
                   decode_ctx=(0, 2048, 8192), decode_steps: int = 32,
                   dtype: str = "bfloat16") -> dict:
@@ -174,12 +228,10 @@ def measure_model(hf_id: str, spec: ModelSpec, seq_lens=(512, 1024, 2048, 4096),
     # has no Windows wheel. Plain SDPA is what we want to measure anyway.
     import os
     os.environ.setdefault("DISABLE_KERNEL_MAPPING", "1")
-    from transformers import AutoConfig, AutoModelForCausalLM
+    from transformers import AutoConfig
 
     cfg = AutoConfig.from_pretrained(hf_id)
-    model = AutoModelForCausalLM.from_pretrained(
-        hf_id, dtype=getattr(torch, dtype), device_map="cuda", attn_implementation="sdpa")
-    model.eval()
+    model, attn = load_hf_model(hf_id, dtype)
     torch.cuda.synchronize()
     weight_bytes = sum(p.numel() * p.element_size() for p in model.parameters())
 
@@ -190,6 +242,7 @@ def measure_model(hf_id: str, spec: ModelSpec, seq_lens=(512, 1024, 2048, 4096),
                    "head_dim": getattr(cfg, "head_dim",
                                        cfg.hidden_size // cfg.num_attention_heads),
                    "hidden": cfg.hidden_size},
+        "attn_implementation": attn,
         "weight_bytes_measured": weight_bytes,
         "weight_bytes_predicted": spec.weight_bytes(),
         "prefill": [], "decode": [],

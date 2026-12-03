@@ -192,6 +192,50 @@ def fig_kvexp(rows: list[dict], out: Path,
     return _save(fig, out)
 
 
+def fig_kvexp_sweep(payload: dict, out: Path, title: str = "Measured reuse and TTFT vs KV capacity") -> Path:
+    """kvexp capacity sweep: x is total KV capacity (GPU + second tier), so a
+    tiered point sits at gpu_cache_gib + its tier's capacity."""
+    rows = payload["configs"]
+    base = next(r for r in rows if r["config"] == "no prefix cache")
+    gpu_only = [r for r in rows if r["config"].startswith("GPU only")]
+    gpu_x = sorted(payload["sweep_gib"])
+    gpu_only = sorted(gpu_only, key=lambda r: float(r["config"].split("(")[1].split()[0]))
+    l2 = {"pinned-host": ("+ pinned host", payload.get("host_cache_gib"), SERIES[3]),
+          "nvme": ("+ NVMe", payload.get("nvme_cache_gib"), SERIES[1])}
+    g = payload["gpu_cache_gib"]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8.2, 3.4))
+    for ax, key, scale, fmt in ((ax1, "token_reuse_rate", 100, "{:.1f}%"),
+                                (ax2, "ttft_p50_ms", 1, "{:.0f}")):
+        ys = [r[key] * scale for r in gpu_only]
+        ax.plot(gpu_x, ys, "o-", color=SERIES[0], label="GPU only")
+        for x, y in zip(gpu_x, ys):
+            ax.annotate(fmt.format(y), (x, y), textcoords="offset points", xytext=(0, 6),
+                        ha="center", fontsize=7)
+        for r in rows:
+            if r.get("l2_tier") in l2:
+                name, cap, color = l2[r["l2_tier"]]
+                x, y = g + cap, r[key] * scale
+                ax.plot([x], [y], "s", color=color, label=f"GPU {g:g} GiB {name} {cap:g} GiB")
+                below = r["l2_tier"] == "pinned-host"  # sits next to the 16 GiB GPU point
+                ax.annotate(fmt.format(y), (x, y), textcoords="offset points",
+                            xytext=(8, -12) if below else (0, 6),
+                            ha="left" if below else "center", fontsize=7)
+        ax.set_xscale("log", base=2)
+        ticks = sorted(set(gpu_x) | {g + l2["nvme"][1] for r in rows
+                                     if r.get("l2_tier") == "nvme"})
+        ax.set_xticks(ticks, [f"{t:g}" for t in ticks])
+        ax.minorticks_off()
+    ax2.axhline(base["ttft_p50_ms"], color=INK, linestyle="--", linewidth=0.8,
+                label=f"no prefix cache ({base['ttft_p50_ms']:.0f})")
+    _style(ax1, "Prompt tokens served from cache", "total KV capacity (GiB, log2)", "%")
+    _style(ax2, "TTFT p50 (measured)", "total KV capacity (GiB, log2)", "ms")
+    ax1.set_ylim(bottom=0)
+    ax2.legend(frameon=False, fontsize=7, loc="lower left")
+    fig.suptitle(title, fontsize=10.5, color=INK, x=0.02, ha="left")
+    return _save(fig, out)
+
+
 def fig_vllm_bench(rows: list[dict], out: Path,
                    title: str = "Measured on vLLM") -> Path:
     """Measured serving numbers: TTFT, prefix hit rate, throughput per configuration."""
@@ -259,6 +303,16 @@ def demo() -> None:
                       {"config": "GPU only (3 GiB)", "ttft_p50_ms": 300,
                        "ttft_p90_ms": 800, "token_reuse_rate": 0.6}],
                      d / "j.png").exists()
+    assert fig_kvexp_sweep({"gpu_cache_gib": 2, "sweep_gib": [2, 8], "nvme_cache_gib": 32,
+                            "configs": [{"config": "no prefix cache", "ttft_p50_ms": 900,
+                                         "token_reuse_rate": 0.0},
+                                        {"config": "GPU only (8 GiB)", "ttft_p50_ms": 600,
+                                         "token_reuse_rate": 0.2},
+                                        {"config": "GPU only (2 GiB)", "ttft_p50_ms": 700,
+                                         "token_reuse_rate": 0.1},
+                                        {"config": "GPU + NVMe (32 GiB)", "ttft_p50_ms": 500,
+                                         "token_reuse_rate": 0.3, "l2_tier": "nvme"}]},
+                           d / "l.png").exists()
     assert fig_vllm_bench([{"tag": "prefixOFF", "ttft_p50": 1216, "ttft_p99": 4217,
                             "request_throughput": 2.3, "prefix_hit_rate": None},
                            {"tag": "prefixON", "ttft_p50": 857, "ttft_p99": 4166,

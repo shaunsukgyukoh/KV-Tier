@@ -1,0 +1,78 @@
+{
+  "gpu": "orin-agx-64",
+  "gpu_name_measured": "Orin",
+  "bw_eff": 0.7469,
+  "flops_eff": 0.5027,
+  "read_gbps": 153.0,
+  "read_gbps_sum": 98.8,
+  "read_protocol": "{\"buffer_bytes\": 2147483648, \"k\": 4096, \"dtype\": \"bfloat16\", \"warmup\": 20, \"iters\": 100, \"rounds\": 3, \"kernel\": \"F.linear x[1,k] @ W[n,k]^T\", \"rounds_gbps\": [153.7, 153.0, 147.7]}",
+  "copy_gbps": 168.5,
+  "gemm_tflops": 21.4,
+  "link_gbps": 35.79,
+  "link_fixed_ms": 0.0466,
+  "overhead_ms": 5.0,
+  "kv_bytes_per_token_measured": 57344.0,
+  "prefill_points": "[{\"tokens\": 512, \"ms\": 516.95, \"tok_per_s\": 990.4}, {\"tokens\": 1024, \"ms\": 860.29, \"tok_per_s\": 1190.3}, {\"tokens\": 2048, \"ms\": 2894.2, \"tok_per_s\": 707.6}, {\"tokens\": 4096, \"ms\": 7021.6, \"tok_per_s\": 583.3}]",
+  "decode_points": "[{\"ctx_tokens\": 0, \"tpot_ms\": 93.39, \"tok_per_s\": 10.7}, {\"ctx_tokens\": 2048, \"tpot_ms\": 120.307, \"tok_per_s\": 8.3}, {\"ctx_tokens\": 8192, \"tpot_ms\": 239.064, \"tok_per_s\": 4.2}]",
+  "notes": "{\"pcie_by_chunk\": [{\"chunk_bytes\": 65536, \"ms\": 0.048448000103235245, \"gbps\": 1.3527080552417612}, {\"chunk_bytes\": 524288, \"ms\": 0.04940799996256828, \"gbps\": 10.611398971769813}, {\"chunk_bytes\": 2097152, \"ms\": 0.07974400371313095, \"gbps\": 26.298554152663833}, {\"chunk_bytes\": 16777216, \"ms\": 0.4814079999923706, \"gbps\": 34.850305770294405}, {\"chunk_bytes\": 268435456, \"ms\": 7.5009918212890625, \"gbps\": 35.78666160362094}]}",
+  "host": "3.8.10 / torch 2.0.0+nv23.05",
+  "model": {
+    "hf_id": "Qwen/Qwen2.5-7B-Instruct",
+    "config": {
+      "layers": 28,
+      "kv_heads": 4,
+      "head_dim": 128,
+      "hidden": 3584
+    },
+    "attn_implementation": "eager",
+    "weight_bytes_measured": 15231233024,
+    "weight_bytes_predicted": 15231233024,
+    "prefill": [
+      {
+        "tokens": 512,
+        "ms": 516.95,
+        "tok_per_s": 990.4
+      },
+      {
+        "tokens": 1024,
+        "ms": 860.29,
+        "tok_per_s": 1190.3
+      },
+      {
+        "tokens": 2048,
+        "ms": 2894.2,
+        "tok_per_s": 707.6
+      },
+      {
+        "tokens": 4096,
+        "ms": 7021.6,
+        "tok_per_s": 583.3
+      }
+    ],
+    "decode": [
+      {
+        "ctx_tokens": 0,
+        "tpot_ms": 93.39,
+        "tok_per_s": 10.7
+      },
+      {
+        "ctx_tokens": 2048,
+        "tpot_ms": 120.307,
+        "tok_per_s": 8.3
+      },
+      {
+        "ctx_tokens": 8192,
+        "tpot_ms": 239.064,
+        "tok_per_s": 4.2
+      }
+    ],
+    "kv_bytes_per_token_measured": 57344.0,
+    "kv_bytes_per_token_predicted": 57344,
+    "peak_allocated_bytes": 35033360384
+  },
+  "flops_eff_model": 0.2203,
+  "bw_eff_model": 0.7964,
+  "decode_floor_ms": 99.573,
+  "decode_overhead_ms_hf_eager": 0.0,
+  "measured_at": "2026-12-03T01:29:38"
+}
