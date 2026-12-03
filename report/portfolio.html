@@ -19,14 +19,14 @@
   html{ background:var(--paper); }
   body{
     margin:0; background:var(--paper); color:var(--ink);
-    font-family:"Noto Serif KR","Nanum Myeongjo",Georgia,"Batang","Malgun Gothic",serif;
+    font-family:"Noto Serif KR","Noto Serif CJK KR","Nanum Myeongjo",Georgia,"Batang","Malgun Gothic",serif;
     font-size:10.2pt; line-height:1.62;
     -webkit-font-smoothing:antialiased;
   }
   .sheet{ max-width:185mm; margin:0 auto; padding:0 2mm; }
   .page-break{ break-before:page; }
 
-  h1,h2,h3,.kicker,.num,th,.mono{ font-family:"Malgun Gothic","Noto Sans KR",-apple-system,Segoe UI,sans-serif; }
+  h1,h2,h3,.kicker,.num,th,.mono{ font-family:"Malgun Gothic","Noto Sans KR","Noto Sans CJK KR",-apple-system,Segoe UI,sans-serif; }
 
   /* ---------- 표지 ---------- */
   .cover{ padding-top:9mm; }
@@ -111,15 +111,16 @@
   <div class="stamp">실측·재현<br>가능한<br>분석</div>
   <div class="kicker">LLM Inference · Memory Systems · 2026.12</div>
   <h1>KV-Tier<br>KV 캐시는 연산 문제가 아니라<br>메모리 용량 문제다</h1>
-  <p class="sub">실제 서비스 trace로 LLM KV 캐시의 재사용 구조를 측정하고, 단일 GPU에서
+  <p class="sub">실제 서비스 trace로 LLM KV 캐시의 재사용 구조를 측정하고,
     용량·재사용·계층 대역폭이 TTFT와 SLO 충족률을 어떻게 바꾸는지 정량화했습니다.
-    분석은 GPU 없이 13초면 재현되고, 시간 모델은 RTX 3090 Ti 실측으로 보정했습니다 —
-    KV 바이트/토큰과 복원 시간은 실측과 <b>오차 0%·2.5%</b>로 일치했습니다.</p>
+    분석은 GPU 없이 13초면 재현되고, 시간 모델은 성격이 정반대인 두 장비(RTX 3090 Ti, Jetson AGX Orin)
+    실측으로 보정했습니다 — KV 바이트/토큰은 두 장비 모두 <b>오차 0%</b>, 복원 시간은 <b>2.5%</b>로
+    일치했고, NVMe 계층으로 GPU 한 장 너머의 용량 구간까지 실측했습니다.</p>
 
   <div class="byline">
     <span><b>Sukgyu Koh</b> · sk826@cornell.edu</span>
     <span>github.com/shaunsukgyukoh/KV-Tier</span>
-    <span>Qwen3-8B · RTX 3090 Ti · Mooncake FAST'25</span>
+    <span>Qwen3-8B · Qwen2.5-7B · RTX 3090 Ti · Jetson AGX Orin · Mooncake FAST'25</span>
   </div>
 
   <div class="numbers">
@@ -177,7 +178,7 @@
         <td>어떤 KV를 어디에 둘지가 성능을 결정</td></tr>
   </table>
 
-  <div class="foot"><span>KV-Tier · 1 / 7</span><span>Sukgyu Koh</span></div>
+  <div class="foot"><span>KV-Tier · 1 / 9</span><span>Sukgyu Koh</span></div>
 </section>
 
 <!-- ========================= 2면 ========================= -->
@@ -241,7 +242,7 @@
     </div>
   </div>
 
-  <div class="foot"><span>KV-Tier · 2 / 7</span><span>어떻게 풀었나</span></div>
+  <div class="foot"><span>KV-Tier · 2 / 9</span><span>어떻게 풀었나</span></div>
 </section>
 
 <!-- ========================= 3면 ========================= -->
@@ -308,7 +309,7 @@
     </div>
   </div>
 
-  <div class="foot"><span>KV-Tier · 3 / 7</span><span>측정 결과</span></div>
+  <div class="foot"><span>KV-Tier · 3 / 9</span><span>측정 결과</span></div>
 </section>
 
 <!-- ========================= 4면 ========================= -->
@@ -375,7 +376,7 @@
       실측 사이에 런타임 오버헤드가 있습니다. 이 간극을 숨기지 않고 별도 항으로 남겼습니다.</figcaption>
   </figure>
 
-  <div class="foot"><span>KV-Tier · 4 / 7</span><span>실측 보정</span></div>
+  <div class="foot"><span>KV-Tier · 4 / 9</span><span>실측 보정</span></div>
 </section>
 
 <!-- ========================= 5면 ========================= -->
@@ -479,31 +480,166 @@
       오른쪽은 prefix hit rate와 처리량. eager 모드라 TPOT 절대값은 보수적이며, 구성 간 비율로 읽어야 합니다.</figcaption>
   </figure>
 
-  <div class="foot"><span>KV-Tier · 5 / 7</span><span>메커니즘·엔진 실측</span></div>
+  <div class="foot"><span>KV-Tier · 5 / 9</span><span>메커니즘·엔진 실측</span></div>
+</section>
+
+<!-- ========================= 6면: 두 번째 장비 ========================= -->
+<section class="page-break">
+  <h2><span class="num">06</span> 두 번째 장비로 다시 쟀다</h2>
+
+  <p>여기까지는 장비가 한 대였습니다. 한 대로 맞춘 모델은 그 장비에 과적합됐을 수 있습니다.
+  그래서 성격이 정반대인 장비를 하나 더 붙였습니다. <strong>Jetson AGX Orin 64GB</strong>는
+  CPU와 GPU가 LPDDR5 64 GB 하나를 <strong>공유</strong>하는 통합 메모리 SoC입니다. 대역폭은 3090 Ti의
+  약 1/6이지만, GPU가 쓸 수 있는 메모리는 2.7배입니다. 두 장비에 <strong>같은 체크포인트(Qwen2.5-7B)와
+  같은 어텐션 구현(eager)</strong>을 올려 같은 명령으로 쟀습니다.</p>
+
+  <table>
+    <tr><th style="width:36%">측정 항목</th><th class="n">RTX 3090 Ti</th><th class="n">Jetson AGX Orin</th>
+        <th class="n">비율</th><th>읽는 법</th></tr>
+    <tr><td>메모리</td><td class="n">GDDR6X 24 GB</td><td class="n">LPDDR5 64 GB 공유</td>
+        <td class="n">—</td><td>Orin은 호스트=GPU</td></tr>
+    <tr><td>읽기 대역폭 (디코드형 GEMV)</td><td class="n">930.4 GB/s</td><td class="n">153.0 GB/s</td>
+        <td class="n">6.1×</td><td>하드웨어 사실</td></tr>
+    <tr><td>FP16 GEMM</td><td class="n">80.6 TFLOPS</td><td class="n">21.4 TFLOPS</td>
+        <td class="n">3.8×</td><td>하드웨어 사실</td></tr>
+    <tr><td>KV 바이트/토큰 (예측 = 실측)</td><td class="n">57,344</td><td class="n">57,344</td>
+        <td class="n">오차 0</td><td>공식이 장비와 무관</td></tr>
+    <tr><td>가중치 바이트 (예측 = 실측)</td><td class="n">15,231,233,024</td><td class="n">15,231,233,024</td>
+        <td class="n">오차 0</td><td>config.json에서 계산</td></tr>
+    <tr><td>prefill 512 / 1K 토큰</td><td class="n">133 / 254 ms</td><td class="n">517 / 860 ms</td>
+        <td class="n">3.9× / 3.4×</td><td><b>연산 비율(3.8×)을 따름</b></td></tr>
+    <tr><td>decode TPOT 바이트 하한</td><td class="n">16.4 ms</td><td class="n">99.6 ms</td>
+        <td class="n">6.1×</td><td>정의상 대역폭 비</td></tr>
+    <tr class="hi"><td>decode TPOT 실측 (문맥 0)</td><td class="n">49.5 ms</td><td class="n">93.4 ms</td>
+        <td class="n">1.9×</td><td>대역폭 비를 따르지 않음</td></tr>
+    <tr class="hi"><td>실측 ÷ 하한</td><td class="n">3.02×</td><td class="n">0.94×</td>
+        <td class="n">—</td><td>런타임 지배 / 대역폭 지배</td></tr>
+  </table>
+
+  <div class="withnote">
+    <div>
+      <h3>같은 런타임, 반대의 병목</h3>
+      <p><strong>prefill은 연산을 따랐습니다.</strong> 두 장비의 prefill 시간 비(3.4–3.9×)가 GEMM 비(3.8×)와
+      겹칩니다. prefill은 프롬프트 전체를 한 번에 행렬곱하는 단계라 연산기가 병목이라는 교과서 설명이
+      두 점에서 그대로 성립합니다.</p>
+      <p><strong>decode는 장비마다 병목이 달랐습니다.</strong> Orin에서는 실측 TPOT이 바이트 하한과
+      거의 같습니다(0.94×) — 매 토큰 가중치 15 GB를 읽는 시간이 곧 TPOT입니다. 3090 Ti에서는 하한의
+      3.02배입니다. 대역폭의 33%만 쓰고, 나머지는 파이썬이 레이어마다 커널을 띄우는 런타임 비용입니다.
+      4면에서 분리해 둔 <code>decode_overhead_ms</code> 항이 왜 필요했는지가 두 번째 장비에서 확인됐습니다.</p>
+      <p><strong>측정 방법 자체도 장비를 탔습니다.</strong> 처음 쓰던 "버퍼 합산" 대역폭 커널은 3090 Ti에서
+      GEMV와 1% 차이였는데 Orin에서는 <strong>55% 과소평가</strong>(98.8 vs 153.0 GB/s)였습니다.
+      장비 한 대로는 보이지 않는 오차입니다. 그래서 대역폭은 디코드가 실제로 하는 접근 패턴
+      (<code>F.linear(x[1,k], W[n,k])</code>, 2 GiB, 3회 중앙값)으로 재고, 두 장비를 같은 방식으로 다시 쟀습니다.</p>
+    </div>
+    <div class="note">
+      <b>순환논증 피하기</b><br>
+      "하한의 비가 6.1배"는 대역폭을 넣어 계산한 값이라 아무것도 검증하지 않습니다.
+      검증은 <b>실측이 하한과 얼마나 떨어져 있나</b>로 합니다.
+      <br><br>
+      <b>모델을 바꾼 이유</b><br>
+      Orin(JetPack 5)은 Python 3.8이라 Qwen3를 읽는 transformers가 설치되지 않습니다.
+      OS 재설치 대신 두 장비 모두 Qwen2.5-7B로 다시 쟀습니다.
+      <br><br>
+      <b>제외한 것</b><br>
+      Orin은 SDPA를 못 써 eager로만 돕니다. 긴 문맥(4K+) prefill·decode는 장비 비교에서 뺐습니다.
+    </div>
+  </div>
+
+  <figure>
+    <img src="../figures/calibration_orin.png" alt="Orin 모델 대 실측">
+    <figcaption><b>그림 6.</b> Jetson AGX Orin 실측(jetson_clocks로 클럭 고정). 왼쪽 prefill, 오른쪽 decode.
+      문맥 0의 decode는 바이트 하한과 겹칩니다. 긴 문맥에서 벌어지는 차이는 eager 어텐션 때문이며
+      장비 비교에 쓰지 않습니다.</figcaption>
+  </figure>
+
+  <div class="foot"><span>KV-Tier · 6 / 9</span><span>두 번째 장비</span></div>
+</section>
+
+<!-- ========================= 7면: SSD 계층 ========================= -->
+<section class="page-break">
+  <h2><span class="num">07</span> 무릎점까지 가 보기: NVMe 계층</h2>
+
+  <p>3면의 결론은 "무릎점이 GPU 한 장 밖에 있다"였습니다. 3090 Ti에서 KV에 쓸 수 있는 공간은
+  6.8 GiB라 그 너머는 외삽뿐이었습니다. Orin은 64 GB라 <strong>GPU 상주 KV를 2 · 8 · 16 GiB까지
+  실제로</strong> 늘려볼 수 있습니다. 그리고 통합 메모리에서는 "호스트 DRAM 계층"이 의미가 없습니다 —
+  같은 메모리 풀이니까요. 그래서 2차 계층을 <strong>NVMe SSD</strong>로 바꿨습니다. 축출된 KV를 파일로 쓰고
+  <code>fsync</code> + <code>posix_fadvise(DONTNEED)</code>로 페이지 캐시에서 내려, 복원이 RAM이 아니라
+  실제 SSD 읽기가 되게 했습니다.</p>
+
+  <table>
+    <tr><th style="width:36%">구성 (Qwen2.5-7B, Orin, 363요청)</th><th class="n">총 KV 용량</th>
+        <th class="n">토큰 재사용</th><th class="n">TTFT p50</th><th class="n">캐시 없음 대비</th>
+        <th class="n">복원 평균</th></tr>
+    <tr><td>prefix 캐시 없음</td><td class="n">0</td><td class="n">0 %</td><td class="n">3,313 ms</td>
+        <td class="n">1.00×</td><td class="n">—</td></tr>
+    <tr><td>GPU만</td><td class="n">2 GiB</td><td class="n">10.2 %</td><td class="n">2,826 ms</td>
+        <td class="n">1.17×</td><td class="n">—</td></tr>
+    <tr><td>GPU만</td><td class="n">8 GiB</td><td class="n">10.3 %</td><td class="n">2,819 ms</td>
+        <td class="n">1.18×</td><td class="n">—</td></tr>
+    <tr><td>GPU만</td><td class="n">16 GiB</td><td class="n">12.2 %</td><td class="n">2,818 ms</td>
+        <td class="n">1.18×</td><td class="n">—</td></tr>
+    <tr><td>GPU 2 + 같은 풀의 pinned 버퍼 16 GiB</td><td class="n">18 GiB</td><td class="n">12.6 %</td>
+        <td class="n">2,814 ms</td><td class="n">1.18×</td><td class="n">1.6 ms</td></tr>
+    <tr class="hi"><td>GPU 2 + NVMe 32 GiB</td><td class="n">34 GiB</td><td class="n">19.4 %</td>
+        <td class="n">2,310 ms</td><td class="n">1.43×</td><td class="n">11.0 ms</td></tr>
+  </table>
+
+  <figure>
+    <img src="../figures/kvexp_orin_sweep_capacity.png" alt="용량 대 재사용과 TTFT">
+    <figcaption><b>그림 7.</b> 총 KV 용량(log2) 대 토큰 재사용률과 TTFT p50, 모두 실측. GPU만으로는
+      2→16 GiB를 8배 늘려도 거의 평평하다가, NVMe 32 GiB를 붙인 점에서 재사용이 1.6배, TTFT가 크게 내려갑니다.</figcaption>
+  </figure>
+
+  <div class="withnote">
+    <div>
+      <h3>측정이 말해 준 것</h3>
+      <p><strong>1. 시뮬레이터가 실물과 일치했습니다.</strong> GPU 2·8·16 GiB 세 점의 실측 재사용률이
+      같은 trace를 CPU에서 재연한 예측과 <strong>정확히 같았습니다</strong>. 3면의 hit rate가 "시뮬레이션이라 못 믿을"
+      숫자가 아니라는 근거입니다.</p>
+      <p><strong>2. 느린 계층도 충분히 빠릅니다.</strong> NVMe 복원은 평균 11 ms(실효 1.6 GB/s)로
+      TTFT의 <strong>0.5% 미만</strong>입니다. 같은 KV를 다시 계산하는 데는 수백~수천 ms가 듭니다.
+      "복원은 재계산보다 압도적으로 싸다"는 3면의 손익분기 결론이 가장 느린 계층에서도 실물로 성립했습니다.</p>
+      <p><strong>3. 용량이 바로 성능이었습니다.</strong> 2 → 16 GiB에서 재사용이 2pp밖에 안 오른 건, 이 trace의
+      재사용이 긴 시간 간격을 두고 돌아오기 때문입니다. 34 GiB에서야 그 재방문이 잡힙니다. 무릎점이
+      <strong>16 GiB 너머</strong>에 있고, 그 자리를 메운 건 더 빠른 메모리가 아니라 <strong>더 큰 메모리</strong>였습니다.</p>
+    </div>
+    <div class="note">
+      <b>GPU 상주 32 GiB는 왜 없나</b><br>
+      시도했고 들어가지 않았습니다. 가용 46.5 GiB − 가중치 14.2 GiB − eager prefill 활성화 약 10 GiB.
+      그래서 32 GiB 지점은 메모리 풀을 쓰지 않는 SSD로 쟀습니다. 바로 그게 SSD 계층의 존재 이유입니다.
+      <br><br>
+      <b>한계</b><br>
+      trace를 0.25배로 축소한 363요청, 프롬프트 최대 4,096토큰입니다. 절대 재사용률이 아니라
+      <b>용량에 따른 모양</b>으로 읽어야 합니다.
+    </div>
+  </div>
+
+  <div class="foot"><span>KV-Tier · 7 / 9</span><span>NVMe 계층과 무릎점</span></div>
 </section>
 
 <!-- ========================= 6면 ========================= -->
 <section class="page-break">
-  <h2><span class="num">06</span> 그림으로 한 번 더</h2>
+  <h2><span class="num">08</span> 그림으로 한 번 더</h2>
 
   <figure>
     <img src="../figures/ttft_cdf.png" alt="TTFT 분포">
-    <figcaption><b>그림 6.</b> 계층 구성별 TTFT 분포(측정 상수 기반 model-predicted). 캐시 유무보다
+    <figcaption><b>그림 8.</b> 계층 구성별 TTFT 분포(측정 상수 기반 model-predicted). 캐시 유무보다
       <b>2차 계층의 크기</b>가 분포를 왼쪽으로 옮깁니다. 수직 점선이 2초 SLO입니다.</figcaption>
   </figure>
 
   <figure>
     <img src="../figures/tier_breakeven.png" alt="복원 대 재계산">
-    <figcaption><b>그림 7.</b> 재계산(검정)은 제곱으로 늘고 복원(색)은 선형입니다. 두 선이 만나는
+    <figcaption><b>그림 9.</b> 재계산(검정)은 제곱으로 늘고 복원(색)은 선형입니다. 두 선이 만나는
       지점이 손익분기이며, 실제로는 가장 짧은 프리픽스에서 이미 복원이 이깁니다.</figcaption>
   </figure>
 
   <div class="caveat">
     <b>한계를 먼저 밝힙니다</b>
-    단일 소비자 GPU이고 GDDR6X(HBM 아님), PCIe 3.0(NVLink·CXL 아님)입니다. <b>보정은 실측이지만
+    소비자 GPU 한 장과 엣지 SoC 한 장입니다 — GDDR6X·LPDDR5(HBM 아님), PCIe 3.0·통합 메모리(NVLink·CXL 아님).
+    <b>보정은 실측이지만
     캐시 거동은 시뮬레이션</b>입니다 — hit rate는 시뮬레이터가 낸 값이므로 거기서 파생된 시간은 여전히
-    <code>model-predicted</code>로 표기했습니다. vLLM 서빙 실측(prefix caching on/off, KV offload sweep)은
-    Windows 네이티브 미지원으로 아직 못 했습니다(WSL2와 약 30 GB 필요, 이 호스트는 C: 여유 2 GB).
+    <code>model-predicted</code>로 표기했습니다(다만 7면에서 GPU 캐시 재사용률이 실측과 정확히 일치함을 확인).
+    vLLM 실측은 3090 Ti(WSL2)에서만 했고, KV offload는 WSL이 pinned memory를 지원하지 않아 엔진 레벨에서 재지 못했습니다.
     HBM4·CXL 파라미터는 공개 사양 기반 가정입니다. 주장하는 것은 절대값이 아니라 <b>곡선의 형태와
     워크로드 간 비율</b>이며, 새 측정값이 생기면 <code>tier.Calibration</code>만 바꿔 전체가 재생성됩니다.
   </div>
@@ -531,12 +667,12 @@
       <code>nbformat</code>으로 읽어 실행하고 채점 셀까지 통과시킵니다.</li>
   </ul>
 
-  <div class="foot"><span>KV-Tier · 6 / 7</span><span>그림과 판단</span></div>
+  <div class="foot"><span>KV-Tier · 8 / 9</span><span>그림과 판단</span></div>
 </section>
 
 <!-- ========================= 6면 ========================= -->
 <section class="page-break">
-  <h2><span class="num">07</span> 직접 실행해 보십시오</h2>
+  <h2><span class="num">09</span> 직접 실행해 보십시오</h2>
 
   <p>GPU도, 데이터 준비도, 계정도 필요하지 않습니다. 세 줄입니다.</p>
 
@@ -592,24 +728,26 @@ GEMM 82.0 TFLOPS, link 11.48 GB/s</span>
     <tr><th style="width:34%">무엇</th><th>어디</th></tr>
     <tr><td>평가 결과 전문</td><td><code>results/EVAL.md</code> · <code>results/summary.json</code></td></tr>
     <tr><td>하드웨어 실측 원본</td><td><code>results/calibration.json</code> ·
-        <code>results/calibration_report.json</code> (모델별 파일 포함)</td></tr>
+        <code>results/calibration_report.json</code> (모델별 파일 포함) ·
+        <code>results/calibration_orin.json</code> · <code>results/pair_3090ti_*.json</code> ·
+        <code>results/kvexp_orin_sweep.json</code></td></tr>
     <tr><td>설계 의도와 트레이드오프</td><td><code>docs/02-ARCHITECTURE.md</code> · <code>docs/06-DECISIONS.md</code></td></tr>
-    <tr><td>하드웨어 실측 절차</td><td><code>docs/07-OPERATIONS.md</code> §3 (vLLM 기동 플래그 포함)</td></tr>
+    <tr><td>하드웨어 실측 절차</td><td><code>docs/07-OPERATIONS.md</code> §3 (vLLM 기동 플래그, §3.4 Jetson Orin 절차 포함)</td></tr>
     <tr><td>기술 학습 자료</td><td><code>notebooks/01~07</code> — 설명 → 직접 구현 → 자동 채점 → 답안</td></tr>
   </table>
 
   <h3>다음에 할 일</h3>
   <ul>
-    <li><strong>vLLM 서빙 실측</strong>: WSL2에서 <code>--kv-cache-memory-bytes</code> sweep과
-      <code>--kv-offloading-backend native</code>로 prefix caching·offload의 엔진 동작을 검증하고,
-      그 런타임의 <code>decode_overhead_ms</code>를 HF eager 수치와 비교</li>
+    <li><strong>엔진 레벨 offload 실측</strong>: 네이티브 Linux(또는 JetPack 6 Orin)의 vLLM에서
+      <code>--kv-offloading-backend native</code>로 호스트·NVMe 계층을 검증하고, CUDA 그래프 런타임의
+      <code>decode_overhead_ms</code>를 HF eager 수치와 비교</li>
     <li><strong>KV 양자화 실측</strong>: FP8 KV가 Ampere에서 동작하는 경로를 확인해 "용량 2배"를
       분석식이 아닌 측정으로 제시</li>
     <li><strong>에이전트 trace 연동</strong>: 합성 워크로드를 공개 에이전트 trace로 대체해
       "에이전트는 용량 문제"를 실데이터로 고정</li>
   </ul>
 
-  <div class="foot"><span>KV-Tier · 7 / 7</span><span>sk826@cornell.edu · github.com/shaunsukgyukoh/KV-Tier</span></div>
+  <div class="foot"><span>KV-Tier · 9 / 9</span><span>sk826@cornell.edu · github.com/shaunsukgyukoh/KV-Tier</span></div>
 </section>
 
 </div>
