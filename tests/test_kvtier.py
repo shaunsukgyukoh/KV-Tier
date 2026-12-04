@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from kvtier import hwbench, kvcalc, kvexp, metrics, plots, replay, sim, tier, traces
-from kvtier.cli import main
+from kvtier.cli import build_parser, main
 
 MODULES = [kvcalc, traces, sim, tier, metrics, plots, replay, hwbench, kvexp]
 
@@ -134,6 +134,20 @@ def test_measured_kvexp_shape():
         # the baseline must not be reusing anything
         base = next(c for k, c in cfgs.items() if "no prefix cache" in k)
         assert base["token_reuse_rate"] == 0.0 and base["gpu_hit_rate"] == 0.0
+
+
+def test_eval_default_reproduces_committed_results():
+    """The documented command must regenerate what is in the repo.
+
+    Found on a Mac: `eval --calibrated` defaulted to 3000 requests while the
+    committed results (and every doc) used 4000, so following the README gave
+    numbers that silently disagreed with the repo.
+    """
+    p = Path(__file__).resolve().parent.parent / "results" / "summary.json"
+    if not p.exists():
+        pytest.skip("run `python -m kvtier.cli eval` first")
+    committed = json.loads(p.read_text(encoding="utf-8"))["limit"]
+    assert build_parser().parse_args(["eval"]).limit == committed
 
 
 def test_results_are_committed_and_fresh():
