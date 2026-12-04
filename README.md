@@ -1,10 +1,10 @@
 # KV-Tier
 
 **실제 서비스 trace로 LLM KV 캐시의 용량·재사용·메모리 계층 민감도를 정량화한다.**
-시뮬레이션은 GPU 없이 13초, 시간 모델은 RTX 3090 Ti 실측으로 보정했다.
+시뮬레이션은 GPU 없이 13초, 시간 모델은 성격이 정반대인 두 장비(RTX 3090 Ti, Jetson AGX Orin) 실측으로 보정했다.
 
 > Trace-driven characterization of KV cache capacity, reuse, and memory-tier sensitivity for LLM serving.
-> Qwen3-8B / RTX 3090 Ti / Mooncake FAST'25 traces.
+> Qwen3-8B · Qwen2.5-7B / RTX 3090 Ti · Jetson AGX Orin 64GB / Mooncake FAST'25 traces.
 
 ```powershell
 pip install -r requirements.txt
@@ -23,6 +23,7 @@ python demo/run_demo.py --fast           # 1분 데모
 | 단일 GPU의 실제 hit rate는? | **3.76%** (97블록) |
 | 2차 계층을 64배 붙이면? | 계층 합산 hit **14.7%**, SLO 충족률 **42.3% → 49.3%** |
 | 복원 vs 재계산 손익분기? | DRAM **1토큰**, CXL 2, NVMe 11 → 블록 하나만 재사용돼도 복원이 이득 |
+| 무릎점 쪽으로 실제로 늘려 보면? (Orin) | GPU 2→16 GiB는 재사용 10.2→12.2%, **NVMe 32 GiB를 붙이자 19.4%, TTFT p50 1.43배** (복원 11 ms) |
 | 용량이 부족할 때 정책이 주는 차이? | reuse-value가 LRU 대비 **+7.3pp**(toolagent), **+29.7pp**(멀티에이전트) |
 
 결론 한 줄: **용량이 hit rate를 정하고, hit rate가 TTFT를 정하며, 대역폭은 TPOT 하한을 정한다.
@@ -127,6 +128,68 @@ pinned 메모리 없이도 측정할 수 있기 때문입니다.
 
 ![계층 구성별 TTFT 분포](figures/ttft_cdf.png)
 
+## 두 번째 장비 — Jetson AGX Orin 64GB (JetPack 5.1, 2026-12-03)
+
+장비 한 대로 맞춘 모델은 그 장비에 과적합됐을 수 있습니다. 그래서 성격이 정반대인 장비를 붙였습니다.
+Orin은 CPU와 GPU가 **LPDDR5 64 GB 하나를 공유**하는 통합 메모리 SoC로, 대역폭은 3090 Ti의 약 1/6,
+GPU가 쓸 수 있는 메모리는 2.7배입니다. JetPack 5는 Qwen3를 못 읽어서([D-15](docs/06-DECISIONS.md))
+두 장비 모두 **같은 체크포인트(Qwen2.5-7B-Instruct)와 같은 어텐션(eager)**으로 다시 쟀습니다.
+
+| 측정 항목 | RTX 3090 Ti | Jetson AGX Orin | 비율 | 읽는 법 |
+|---|---|---|---|---|
+| 메모리 | GDDR6X 24 GB | LPDDR5 64 GB 공유 | — | Orin은 호스트 = GPU |
+| 읽기 대역폭 (디코드형 GEMV) | 930.4 GB/s | **153.0 GB/s** (`bw_eff` 0.747) | 6.1× | 하드웨어 사실 |
+| FP16 GEMM | 80.6 TFLOPS | **21.4 TFLOPS** | 3.8× | 하드웨어 사실 |
+| host→device 링크 | 11.5 GB/s | 35.8 GB/s | — | Orin은 같은 DRAM 안의 복사 |
+| KV 바이트/토큰 (예측 = 실측) | 57,344 | 57,344 | **오차 0** | 공식이 장비와 무관 |
+| 가중치 바이트 (예측 = 실측) | 15,231,233,024 | 15,231,233,024 | **오차 0** | `config.json`에서 계산 |
+| prefill 512 / 1K 토큰 | 133 / 254 ms | 517 / 860 ms | 3.9× / 3.4× | **연산 비율(3.8×)을 따름** |
+| decode TPOT 바이트 하한 | 16.4 ms | 99.6 ms | 6.1× | 정의상 대역폭 비 |
+| **decode TPOT 실측 (문맥 0)** | **49.5 ms** | **93.4 ms** | 1.9× | 대역폭 비를 따르지 않음 |
+| **실측 ÷ 하한** | **3.02×** | **0.94×** | — | 런타임 지배 / 대역폭 지배 |
+
+- **prefill은 연산을 따랐습니다.** 시간 비(3.4~3.9×)가 GEMM 비(3.8×)와 겹칩니다.
+- **decode는 장비마다 병목이 반대였습니다.** Orin은 실측이 바이트 하한과 거의 같고(0.94×, 매 토큰 가중치
+  15 GB를 읽는 시간이 곧 TPOT), 3090 Ti는 하한의 3배(나머지는 HF eager의 파이썬 디스패치)입니다.
+  `decode_overhead_ms`를 따로 둔 이유가 두 번째 장비에서 확인됐습니다. 하한의 비(6.1×)는 대역폭으로
+  계산한 값이라 검증이 아니고, 검증은 **실측이 하한과 얼마나 떨어져 있나**로 합니다.
+- **측정 방법도 장비를 탔습니다.** 원래 쓰던 버퍼 합산(`sum`) 대역폭 커널은 3090 Ti에서는 GEMV와 1% 차이였지만,
+  Orin(16 SM)에서는 **55% 과소평가**(98.8 vs 153.0 GB/s)였습니다. 그래서 대역폭은 디코드가 실제로 쓰는
+  접근 패턴(`F.linear(x[1,k], W[n,k])`, bf16 2 GiB, 3라운드 중앙값, `jetson_clocks`로 클럭 고정)으로 잽니다
+  ([D-14](docs/06-DECISIONS.md)).
+
+![Orin 모델 대 실측](figures/calibration_orin.png)
+
+## NVMe 계층으로 무릎점까지 (Orin, 실제 KV 텐서)
+
+3090 Ti에서 KV에 쓸 수 있는 공간은 6.8 GiB뿐이라, 무릎점은 외삽으로만 볼 수 있었습니다. Orin에서는 GPU 상주 KV를
+**2 · 8 · 16 GiB까지 실제로** 늘릴 수 있습니다. 통합 메모리에서는 호스트 DRAM 계층이 같은 풀이므로, 2차 계층을
+**NVMe SSD**로 바꿨습니다(축출된 KV를 파일로 쓰고 `fsync` + `posix_fadvise(DONTNEED)`로 페이지 캐시에서 내려,
+복원이 실제 SSD 읽기가 되게 함).
+
+**Mooncake conversation ×0.25, Qwen2.5-7B, 363요청, 프롬프트 최대 4,096토큰**
+
+| 구성 | 총 KV 용량 | 토큰 재사용 | TTFT p50 | 캐시 없음 대비 | 복원 평균 |
+|---|---|---|---|---|---|
+| prefix 캐시 없음 | 0 | 0% | 3,313 ms | 1.00× | — |
+| GPU만 | 2 GiB | 10.2% | 2,826 ms | 1.17× | — |
+| GPU만 | 8 GiB | 10.3% | 2,819 ms | 1.18× | — |
+| GPU만 | 16 GiB | 12.2% | 2,818 ms | 1.18× | — |
+| GPU 2 + 같은 풀의 pinned 버퍼 16 GiB | 18 GiB | 12.6% | 2,814 ms | 1.18× | 1.6 ms |
+| **GPU 2 + NVMe 32 GiB** | **34 GiB** | **19.4%** | **2,310 ms** | **1.43×** | **11.0 ms** |
+
+1. **시뮬레이터가 실물과 일치했습니다.** GPU 2·8·16 GiB의 실측 재사용률이 같은 trace를 CPU에서 재연한 예측과 같았습니다.
+2. **가장 느린 계층도 충분히 빠릅니다.** NVMe 복원은 평균 11 ms(실효 1.6 GB/s)로 TTFT의 0.5% 미만입니다.
+   복원이 재계산보다 압도적으로 싸다는 손익분기 결론이 실물로 성립했습니다.
+3. **용량이 곧 성능이었습니다.** GPU만으로는 8배(2 → 16 GiB) 늘려도 재사용이 2pp 오르는 데 그쳤고, 34 GiB에서야
+   긴 간격을 두고 돌아오는 재방문이 잡혔습니다. 무릎점은 16 GiB 너머에 있고, 그 자리를 메운 건
+   더 빠른 메모리가 아니라 **더 큰 메모리**였습니다.
+
+GPU 상주 32 GiB는 시도했지만 들어가지 않았습니다(가용 46.5 GiB − 가중치 14.2 − eager prefill 활성화 약 10, O-13).
+그래서 32 GiB 지점은 메모리 풀을 쓰지 않는 SSD로 쟀습니다. SSD 계층이 필요한 이유가 바로 이것입니다.
+
+![총 KV 용량 대 재사용과 TTFT (Orin)](figures/kvexp_orin_sweep_capacity.png)
+
 ## 왜 이 프로젝트인가
 
 SK hynix는 SC26에서 "KV Cache Offloading over CXL"(곧 쓸 KV는 HBM·DRAM, 나중에 부를 KV는 CXL 풀)을
@@ -145,7 +208,7 @@ kvtier/           kvcalc(바이트 산수) traces(로더) sim(2계층 캐시) ti
 demo/             데모 (GPU 불필요, 60초)
 docs/             기획서·아키텍처·개발계획·체크리스트·목테스트·결정사항·운영가이드
 mocktest/         릴리스 게이트 (통과 전 push/merge 금지)
-results/          평가 산출물 (JSON + EVAL.md), figures/ 그림 10장
+results/          평가 산출물 (JSON + EVAL.md, *_orin.json·pair_3090ti_*.json = 장비 비교), figures/ 그림 19장
 report/           포트폴리오 (HTML/PDF)
 ```
 
@@ -160,13 +223,18 @@ python -m kvtier.cli tier                                # 복원 vs 재계산 �
 python -m kvtier.cli eval --calibrated                   # 전체 평가 (실측 보정값 사용)
 python -m kvtier.cli calibrate --hf Qwen/Qwen3-8B        # GPU 실측 → 보정 (CUDA 필요)
 python -m kvtier.cli kvexp --hf Qwen/Qwen3-8B            # 실제 KV 텐서 2계층 실측 (CUDA 필요)
+# Jetson AGX Orin (보정 + GPU/host/NVMe 용량 스윕) 전체 절차: docs/07-OPERATIONS.md §3.4
 python -m kvtier.cli bench --trace mooncake-toolagent --scale 0.25   # vLLM 실측 (서버 필요)
 python mocktest/run_mocktest.py                          # 릴리스 게이트
 ```
 
 ## 한계 (먼저 밝힌다)
 
-- 단일 소비자 GPU, GDDR6X(HBM 아님), PCIe 3.0(NVLink·CXL 아님)
+- 장비 두 대(소비자 GPU 1, 임베디드 SoC 1), GDDR6X·LPDDR5(HBM 아님), PCIe 3.0(NVLink·CXL 아님)
+- **Orin은 eager 어텐션**(JetPack 5: torch 2.0 + transformers 4.46은 SDPA를 거부)이다. 긴 prefill(2K/4K)과
+  긴 문맥 TPOT은 어텐션 행렬 실체화 비용이 섞여 있어 **장비 비교에 쓰지 않는다**(O-12)
+- Orin에서 GPU 상주 KV는 16 GiB가 상한이었다. 32 GiB 지점은 GPU 2 GiB + NVMe로만 측정했다(O-13).
+  Orin 스윕은 trace ×0.25, 363요청이므로 절대 재사용률이 아니라 **용량에 따른 모양**으로 읽는다
 - **보정은 실측, 캐시 거동은 시뮬레이션이다.** `flops_eff`/`bw_eff`/링크 대역폭은 이 GPU에서 측정했지만
   hit rate는 시뮬레이터 결과이므로, 거기서 나온 시간은 여전히 `model-predicted`로 표기한다
 - vLLM 서빙 실측은 **WSL2 + eager 모드**다. torch.compile/CUDA 그래프가 꺼져 있으므로 TPOT 절대값은
