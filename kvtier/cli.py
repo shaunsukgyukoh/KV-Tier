@@ -254,7 +254,7 @@ def cmd_eval(args) -> int:
     print(json.dumps({k: summary[k] for k in ("envelope", "knee", "policy_gain",
                                               "demand_gib", "breakeven_tokens")},
                      indent=2))
-    print(f"\nwrote {RESULTS}\\summary.json, {RESULTS}\\EVAL.md and "
+    print(f"\nwrote {RESULTS / 'summary.json'}, {RESULTS / 'EVAL.md'} and "
           f"{len(list(FIGURES.glob('*.png')))} figures")
     return 0
 
@@ -485,7 +485,7 @@ def cmd_benchsum(args) -> int:
     _write("vllm_summary.json", {"source": "results/bench.jsonl", "configs": table})
     plots.fig_vllm_bench(table, FIGURES / "vllm_bench.png",
                          args.title or "vLLM 0.31 on RTX 3090 Ti (WSL2), Qwen3-8B: measured")
-    print(f"\nwrote {RESULTS}\\vllm_summary.json and {FIGURES}\\vllm_bench.png")
+    print(f"\nwrote {RESULTS / 'vllm_summary.json'} and {FIGURES / 'vllm_bench.png'}")
     return 0
 
 
@@ -554,7 +554,11 @@ def build_parser() -> argparse.ArgumentParser:
     ev = sub.add_parser("eval", help="run the whole offline evaluation")
     ev.add_argument("--model", default="qwen3-8b", choices=sorted(MODELS))
     ev.add_argument("--gpu", default="rtx3090ti", choices=sorted(GPUS))
-    ev.add_argument("--limit", type=int, default=3000, help="requests per trace")
+    # 4000, not 3000: the committed results/ were generated with 4000 and every doc
+    # says 4000, so a lower default made the README's own command produce numbers
+    # that did not match the repo. test_eval_default_reproduces_committed_results
+    # pins this to whatever the committed summary.json was built with.
+    ev.add_argument("--limit", type=int, default=4000, help="requests per trace")
     ev.add_argument("--tpot-ms", type=float, default=20.0)
     ev.add_argument("--sample-ms", type=int, default=5000)
     ev.add_argument("--ttft-slo", type=float, default=2000.0)
