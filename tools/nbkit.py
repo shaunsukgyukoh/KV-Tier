@@ -45,7 +45,7 @@ HEADER = """
 > 답안을 먼저 보면 손이 기억하지 못합니다. 15분 막히면 그때 보세요.
 """
 
-FOOTER_TITLE = "## 면접에서 이걸 어떻게 쓰나"
+FOOTER_TITLE = "## 정리: 말로 설명해 보기"
 
 
 def write(name: str, title: str, cells: list[nbf.NotebookNode]) -> Path:

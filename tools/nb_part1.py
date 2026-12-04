@@ -18,7 +18,7 @@ def nb01():
 답할 수 없습니다. 그래서 저장소에서 가장 먼저 만든 파일이 `kvtier/kvcalc.py`이고,
 보고서·그림·포트폴리오의 모든 수치가 이 파일 하나에서 나옵니다.
 
-면접에서 이 계산은 거의 반드시 나옵니다. 종이에 손으로 쓸 수 있어야 합니다.
+LLM 메모리를 다룰 때 가장 자주 쓰는 계산입니다. 종이에 손으로 쓸 수 있어야 합니다.
 
 ### 0에서 시작하는 설명
 
@@ -176,7 +176,7 @@ def my_concurrent_requests(vram_bytes, weight_bytes, bytes_per_token,
     return int(my_kv_room(vram_bytes, weight_bytes, overhead_frac) // per_request)
 '''),
         md(r"""
-""" + "## 면접에서 이걸 어떻게 쓰나" + r"""
+""" + "## 정리: 말로 설명해 보기" + r"""
 
 **Q. KV 캐시 크기 공식을 써 보세요.**
 > 2 × 레이어 × KV헤드 × 헤드차원 × 원소바이트 × 토큰 수입니다. 2는 K와 V, KV헤드는 GQA 때문에
@@ -450,7 +450,7 @@ def my_rank(depth, freq):
     return max(0, min(15, min(depth, 15) - min(freq - 1, 3)))
 '''),
         md(r"""
-## 면접에서 이걸 어떻게 쓰나
+## 정리: 말로 설명해 보기
 
 **Q. prefix caching이 왜 효과가 큽니까?**
 > prefill은 토큰 수에 비례(사실상 그 이상)해서 연산이 늘지만, 캐시된 KV를 재사용하면 그 연산이 0이 됩니다.
@@ -482,7 +482,7 @@ def nb03():
 
 "왜 메모리 회사가 AI 추론 성능을 좌우하나"에 대한 답이 이 노트북에 있습니다.
 LLM 추론은 성격이 완전히 다른 두 단계로 나뉘고, 그중 하나는 **연산이 아니라 메모리 대역폭이**
-성능 한계를 정합니다. 이걸 설명하지 못하면 메모리 회사 면접에서 할 말이 없습니다.
+성능 한계를 정합니다. 메모리 시스템 관점에서 가장 중요한 구분입니다.
 
 저는 이 모델을 `kvtier/tier.py`에 구현해서, 캐시 히트 수를 TTFT·TPOT로 환산하는 데 씁니다.
 
@@ -702,7 +702,7 @@ def my_restore_ms(tokens, bytes_per_token, link_bw, fixed_ms=0.3):
     return fixed_ms + tokens * bytes_per_token / link_bw * 1e3
 '''),
         md(r"""
-## 면접에서 이걸 어떻게 쓰나
+## 정리: 말로 설명해 보기
 
 **Q. prefill과 decode의 차이를 설명하세요.**
 > prefill은 입력 전체를 병렬로 처리하는 GEMM이라 compute-bound고, decode는 토큰마다 가중치와 KV를
@@ -921,7 +921,7 @@ def my_knee_blocks(trace, max_exp=15, target_frac=0.9):
     return None
 '''),
         md(r"""
-## 면접에서 이걸 어떻게 쓰나
+## 정리: 말로 설명해 보기
 
 **Q. 어떤 데이터로 검증했습니까?**
 > Mooncake FAST'25 trace입니다. 공개 trace 중 512토큰 블록 해시로 prefix 공유 구조를 주는 거의 유일한
