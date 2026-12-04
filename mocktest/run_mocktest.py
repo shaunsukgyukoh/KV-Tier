@@ -75,6 +75,45 @@ def check_docs() -> tuple[bool, str]:
 
 
 
+def check_notebooks_structure() -> tuple[bool, str]:
+    """Every notebook must still be an exercise, not just prose."""
+    import nbformat
+    nbs = sorted((ROOT / "notebooks").glob("*.ipynb"))
+    if not nbs:
+        return False, "notebooks/ is empty — this is the branch that owns them"
+    bad = []
+    for nb_path in nbs:
+        nb = nbformat.read(nb_path, as_version=4)
+        tags = [t for c in nb.cells for t in c.metadata.get("tags", [])]
+        if "exercise" not in tags or "solution" not in tags or "test" not in tags:
+            bad.append(f"{nb_path.name}:{sorted(set(tags))}")
+    return not bad, "; ".join(bad) or f"{len(nbs)} notebooks with exercise/test/solution"
+
+
+def check_notebooks_run() -> tuple[bool, str]:
+    """Execute setup+solution cells, then the test cells. The answers must work."""
+    import nbformat
+    failures = []
+    for nb_path in sorted((ROOT / "notebooks").glob("*.ipynb")):
+        nb = nbformat.read(nb_path, as_version=4)
+        ns: dict = {"__name__": "__nb__"}
+        body, tests = [], []
+        for c in nb.cells:
+            if c.cell_type != "code":
+                continue
+            tags = c.metadata.get("tags", [])
+            if "setup" in tags or "solution" in tags:
+                body.append(c.source)
+            elif "test" in tags:
+                tests.append(c.source)
+        try:
+            for src in body + tests:
+                exec(compile(src, str(nb_path), "exec"), ns)
+        except Exception as exc:
+            failures.append(f"{nb_path.name}: {type(exc).__name__}: {exc}"[:160])
+    return not failures, "; ".join(failures) or "all notebook answers execute and pass"
+
+
 def check_demo() -> tuple[bool, str]:
     rc, out = _run([PY, "demo/run_demo.py", "--fast"], timeout=600)
     if rc != 0:
@@ -98,6 +137,10 @@ CHECKS = [
     ("unit tests", check_unit_tests),
     ("eval results", check_eval_results),
     ("docs", check_docs),
+    # Only on this branch: main has no notebooks/, study is where they live, so
+    # this is where "the teaching material still runs" has to be enforced.
+    ("notebook structure", check_notebooks_structure),
+    ("notebook answers", check_notebooks_run),
     ("demo", check_demo),
     ("portfolio pdf", check_portfolio),
 ]
