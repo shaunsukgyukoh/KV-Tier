@@ -11,6 +11,32 @@ python -m pytest tests -q
 
 Python 3.10 이상이면 된다(개발 환경은 3.14.6). 외부 의존성은 numpy·matplotlib·pytest·nbformat·requests뿐이다.
 
+## 1.1 기기별 환경 (2026-12-04 기준, 세 대 모두 `main` @ 453d568에서 게이트 6/6 PASS)
+
+| | 분석 · 게이트 인터프리터 | 측정 인터프리터 |
+|---|---|---|
+| **Windows 11** (RTX 3090 Ti) | Python 3.14.6 — numpy 2.5.2, matplotlib 3.11.2, pytest 9.2.0, nbformat 5.11.1, requests 2.34.2 | `.venv-hw` 3.11.0 — torch 2.11.0+cu128, transformers 5.25.0 |
+| **Jetson AGX Orin 64GB** (Ubuntu 20.04, JetPack 5.1, L4T R35.2.1) | `.venv` Python 3.11.16 — numpy 2.4.6, matplotlib 3.11.2, pytest 9.2.0, nbformat 5.11.1, requests 2.34.2 | `.venv-hw` 3.8.10 — torch 2.0.0+nv23.05, CUDA 11.4, transformers 4.46.3 |
+| **macOS 27.2.1** (Apple M1 Pro, arm64) | `.venv` Python 3.10.8 — numpy 2.2.6, matplotlib 3.10.9, pytest 9.2.0, nbformat 5.11.1, requests 2.34.2 | 없음 (torch 미설치, 측정 대상 아님) |
+
+**맞춰야 하는 것과 달라도 되는 것을 구분한다.**
+
+- 맞춘다: git 커밋, `requirements.txt`의 하한선(numpy≥1.24, matplotlib≥3.7, pytest≥7.4, nbformat≥5.9,
+  requests≥2.31 — Python 3.8에서도 설치 가능), 각 기기에서 게이트 통과.
+- 달라도 된다: 측정 스택. JetPack이 Python과 torch를 고정하고 Mac에는 CUDA가 없다. 이 차이가 결함이
+  아니라 **교차 비교의 전제**이며, 그래서 모든 측정 수치는 기기별로 표기한다.
+
+### 포터빌리티 검증 (Mac, Apple M1 Pro)
+
+`python -m kvtier.cli eval --calibrated` 결과가 Windows에서 커밋한 것과 **바이트 단위로 동일**했다 —
+`summary.json`, `capacity_sweep.json`, `demand.json`, `slo_whatif.json`, `trace_stats.json`, `EVAL.md` 전부.
+OS도 아키텍처(x86-64 vs arm64)도 numpy 버전도 다른데 숫자가 같다는 뜻이고, 분석 경로가 결정론적이라는
+증거다. PNG만 matplotlib 래스터화 차이로 달라지는데, 이는 수치가 아니라 렌더링 문제다.
+
+이 검증이 실제 버그를 하나 잡았다: `eval --limit` 기본값이 3000인데 커밋된 결과와 모든 문서는 4000이어서,
+README대로 실행하면 레포와 다른 숫자가 나왔다. 기본값을 4000으로 바꾸고
+`test_eval_default_reproduces_committed_results`로 고정했다.
+
 ## 2. 매일 쓰는 명령
 
 ```powershell
